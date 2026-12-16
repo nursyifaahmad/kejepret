@@ -1,0 +1,29 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# Next.js
+/.next/
+/out/
+/build
+
+# Production data, SQLite DB, watermark cache & uploaded proofs/QRIS
+/data/
+*.db
+*.db-shm
+*.db-wal
+
+# Environment & secrets (NEVER commit!)
+.env
+.env.*
+!.env.example
+
+# Debug & OS files
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+*.tsbuildinfo
+next-env.d.ts

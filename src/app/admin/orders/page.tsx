@@ -1,0 +1,485 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  Loader2,
+  MessageCircle,
+  RefreshCw,
+  Search,
+  Trash2,
+  XCircle,
+} from "lucide-react";
+import { AdminShell } from "@/components/AdminShell";
+import { formatRupiah } from "@/lib/pricing";
+import type { OrderRecord, OrderStatus } from "@/lib/types";
+
+const STATUS_TABS: Array<{ key: OrderStatus | "ALL"; label: string }> = [
+  { key: "ALL", label: "Semua" },
+  { key: "WAITING_VERIFICATION", label: "Menunggu Verifikasi" },
+  { key: "PENDING_PAYMENT", label: "Belum Bayar" },
+  { key: "VERIFIED", label: "Terverifikasi" },
+  { key: "REJECTED", label: "Ditolak" },
+];
+
+const REJECT_PRESETS = [
+  "Nominal transfer tidak sesuai total tagihan.",
+  "Screenshot bukti transfer buram / terpotong, mohon upload ulang.",
+  "Dana belum masuk ke mutasi QRIS kami.",
+];
+
+export default function AdminOrdersPage() {
+  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [publicBaseUrl, setPublicBaseUrl] = useState("");
+  const [brandName, setBrandName] = useState("Kejepret");
+  const [watermarkVersion, setWatermarkVersion] = useState(1);
+
+  const [statusFilter, setStatusFilter] = useState<OrderStatus | "ALL">("ALL");
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [selectedOrder, setSelectedOrder] = useState<OrderRecord | null>(null);
+
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const [rejectReason, setRejectReason] = useState(REJECT_PRESETS[0]);
+  const [acting, setActing] = useState(false);
+  const [zoomProof, setZoomProof] = useState(false);
+
+  const loadOrders = useCallback(async () => {
+    setLoading(true);
+    try {
+      const sp = new URLSearchParams();
+      if (statusFilter !== "ALL") sp.set("status", statusFilter);
+      if (search.trim()) sp.set("search", search.trim());
+      const res = await fetch(`/api/admin/orders?${sp.toString()}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const json = (await res.json()) as {
+        orders: OrderRecord[];
+        publicBaseUrl: string;
+        brandName: string;
+        watermarkVersion: number;
+      };
+      setOrders(json.orders);
+      setPublicBaseUrl(json.publicBaseUrl);
+      setBrandName(json.brandName);
+      setWatermarkVersion(json.watermarkVersion);
+      setSelectedOrder((prev) => {
+        if (!prev) return json.orders[0] ?? null;
+        return json.orders.find((o) => o.id === prev.id) ?? json.orders[0] ?? null;
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [search, statusFilter]);
+
+  useEffect(() => {
+    const t = setTimeout(loadOrders, 180);
+    return () => clearTimeout(t);
+  }, [loadOrders]);
+
+  async function handleAction(orderId: string, action: "verify" | "reject", reason?: string) {
+    setActing(true);
+    try {
+      const res = await fetch(`/api/admin/orders/${orderId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, reason }),
+      });
+      if (res.ok) {
+        setRejectOpen(false);
+        await loadOrders();
+      }
+    } finally {
+      setActing(false);
+    }
+  }
+
+  async function handleDelete(orderId: string) {
+    if (!window.confirm("Hapus pesanan ini secara permanen?")) return;
+    setActing(true);
+    try {
+      const res = await fetch(`/api/admin/orders/${orderId}`, { method: "DELETE" });
+      if (res.ok) {
+        setSelectedOrder(null);
+        await loadOrders();
+      }
+    } finally {
+      setActing(false);
+    }
+  }
+
+  function buildWhatsAppUnlockLink(order: OrderRecord): string {
+    const base =
+      publicBaseUrl || (typeof window !== "undefined" ? window.location.origin : "");
+    const orderUrl = `${base.replace(/\/+$/, "")}/order/${order.orderCode}?token=${order.accessToken}`;
+    const msg =
+      order.status === "VERIFIED"
+        ? `Halo ${order.buyerName}! Pembayaran untuk pesanan *${order.orderCode}* (${order.items.length} foto) di *${brandName}* sudah kami verifikasi.\n\nSilakan download foto asli resolusi penuh tanpa watermark di link berikut:\n${orderUrl}\n\nTerima kasih!`
+        : `Halo ${order.buyerName}, berikut link status pesanan *${order.orderCode}* di *${brandName}*:\n${orderUrl}`;
+    return `https://wa.me/${order.buyerWhatsapp}?text=${encodeURIComponent(msg)}`;
+  }
+
+  const waitingCount = orders.filter((o) => o.status === "WAITING_VERIFICATION").length;
+
+  return (
+    <AdminShell waitingCount={waitingCount}>
+      <div className="mb-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div>
+          <h1 className="font-[family-name:var(--font-display)] text-2xl font-bold text-zinc-950">
+            Pesanan & Verifikasi Pembayaran
+          </h1>
+          <p className="text-sm text-zinc-500">
+            Periksa bukti transfer QRIS lalu klik Verifikasi untuk membuka foto asli tanpa watermark.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={loadOrders}
+          className="inline-flex items-center gap-1.5 self-start rounded-xl border border-zinc-300 bg-white px-4 py-2 text-xs font-bold text-zinc-800 hover:bg-zinc-50"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      {/* Filters */}
+      <div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
+          {STATUS_TABS.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setStatusFilter(tab.key)}
+              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                statusFilter === tab.key
+                  ? "bg-zinc-950 text-white"
+                  : "border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative sm:w-64">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari kode / nama / WA..."
+            className="w-full rounded-xl border border-zinc-200 bg-white py-2 pl-9 pr-3 text-xs focus:border-zinc-950 focus:outline-none"
+          />
+        </div>
+      </div>
+
+      {loading && orders.length === 0 ? (
+        <div className="flex items-center justify-center py-24 text-zinc-500">
+          <Loader2 className="mr-2 h-5 w-5 animate-spin text-amber-600" />
+          <span>Memuat pesanan...</span>
+        </div>
+      ) : orders.length === 0 ? (
+        <div className="rounded-3xl border border-dashed border-zinc-300 bg-white py-16 text-center text-sm text-zinc-500">
+          Belum ada pesanan untuk filter ini.
+        </div>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-12">
+          {/* Left Orders List */}
+          <div className="space-y-2.5 lg:col-span-5">
+            {orders.map((order) => {
+              const active = selectedOrder?.id === order.id;
+              return (
+                <button
+                  key={order.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedOrder(order);
+                    setRejectOpen(false);
+                  }}
+                  className={`w-full rounded-2xl border p-4 text-left transition-all ${
+                    active
+                      ? "border-zinc-950 bg-white shadow-md ring-1 ring-zinc-950"
+                      : "border-zinc-200 bg-white hover:border-zinc-300"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-bold text-zinc-950">
+                      {order.orderCode}
+                    </span>
+                    <StatusPill status={order.status} />
+                  </div>
+                  <p className="mt-1.5 text-sm font-bold text-zinc-900">{order.buyerName}</p>
+                  <div className="mt-1 flex items-center justify-between text-xs text-zinc-500">
+                    <span>
+                      {order.items.length} foto • +{order.buyerWhatsapp}
+                    </span>
+                    <span className="font-mono font-bold text-zinc-900">
+                      {formatRupiah(order.totalAmount)}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Right Inspection & Verification Panel */}
+          <div className="lg:col-span-7">
+            {selectedOrder ? (
+              <div className="sticky top-6 rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-100 pb-4">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-lg bg-zinc-950 px-2.5 py-1 font-mono text-sm font-bold text-amber-400">
+                        {selectedOrder.orderCode}
+                      </span>
+                      <StatusPill status={selectedOrder.status} />
+                    </div>
+                    <h2 className="mt-2 font-[family-name:var(--font-display)] text-xl font-bold text-zinc-950">
+                      {selectedOrder.buyerName}
+                    </h2>
+                    <p className="text-xs text-zinc-500">
+                      WA: <span className="font-mono">+{selectedOrder.buyerWhatsapp}</span>
+                      {selectedOrder.buyerNote && ` • Catatan: ${selectedOrder.buyerNote}`}
+                    </p>
+                  </div>
+
+                  <div className="text-right">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                      Total Tagihan
+                    </p>
+                    <p className="font-mono text-2xl font-extrabold text-zinc-950">
+                      {formatRupiah(selectedOrder.totalAmount)}
+                    </p>
+                    {selectedOrder.uniqueCode > 0 && (
+                      <p className="font-mono text-[11px] text-amber-700">
+                        Termasuk kode unik +{selectedOrder.uniqueCode}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Payment Proof Inspection */}
+                <div className="mt-5">
+                  <p className="mb-2 text-xs font-bold uppercase tracking-wider text-zinc-500">
+                    Bukti Pembayaran QRIS
+                  </p>
+                  {selectedOrder.paymentProofPath ? (
+                    <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3">
+                      <img
+                        src={`/api/orders/${encodeURIComponent(selectedOrder.orderCode)}/proof?t=${encodeURIComponent(selectedOrder.paymentUploadedAt || "1")}`}
+                        alt="Bukti bayar"
+                        onClick={() => setZoomProof(true)}
+                        className="mx-auto max-h-80 cursor-zoom-in rounded-xl border border-zinc-200 object-contain"
+                      />
+                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-600">
+                        <span>
+                          {selectedOrder.paymentSenderName && (
+                            <>Pengirim: <strong>{selectedOrder.paymentSenderName}</strong> • </>
+                          )}
+                          {selectedOrder.paymentMethodNote && (
+                            <>Via: <strong>{selectedOrder.paymentMethodNote}</strong></>
+                          )}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setZoomProof(true)}
+                          className="font-semibold text-amber-700 hover:underline"
+                        >
+                          Perbesar Bukti
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl border border-dashed border-zinc-200 bg-zinc-50 p-6 text-center text-xs text-zinc-500">
+                      Pembeli belum mengunggah bukti pembayaran.
+                    </div>
+                  )}
+                </div>
+
+                {/* Verification Actions */}
+                <div className="mt-5 space-y-3">
+                  {selectedOrder.status !== "VERIFIED" && (
+                    <div className="flex flex-wrap gap-2.5">
+                      <button
+                        type="button"
+                        disabled={acting}
+                        onClick={() => handleAction(selectedOrder.id, "verify")}
+                        className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        {acting ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="h-4 w-4" />
+                        )}
+                        <span>Verifikasi & Buka Foto Asli</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={acting}
+                        onClick={() => setRejectOpen((v) => !v)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3.5 text-sm font-bold text-red-700 hover:bg-red-100"
+                      >
+                        <XCircle className="h-4 w-4" />
+                        <span>Tolak</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {rejectOpen && (
+                    <div className="rounded-2xl border border-red-200 bg-red-50/70 p-4">
+                      <p className="text-xs font-bold text-red-900">Pilih / Tulis Alasan Penolakan:</p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {REJECT_PRESETS.map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setRejectReason(preset)}
+                            className="rounded-lg border border-red-200 bg-white px-2.5 py-1 text-[11px] text-red-800 hover:bg-red-100"
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={rejectReason}
+                        onChange={(e) => setRejectReason(e.target.value)}
+                        className="mt-2.5 w-full rounded-xl border border-red-200 bg-white p-2.5 text-xs focus:border-red-500 focus:outline-none"
+                      />
+                      <div className="mt-2.5 flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setRejectOpen(false)}
+                          className="rounded-lg px-3 py-1.5 text-xs font-semibold text-zinc-600"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="button"
+                          disabled={acting}
+                          onClick={() => handleAction(selectedOrder.id, "reject", rejectReason)}
+                          className="rounded-lg bg-red-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-red-700"
+                        >
+                          Konfirmasi Tolak
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Quick WhatsApp & Order Link buttons */}
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <a
+                      href={buildWhatsAppUnlockLink(selectedOrder)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      <span>
+                        {selectedOrder.status === "VERIFIED"
+                          ? "Kirim Link Download via WhatsApp"
+                          : "Hubungi Pembeli via WhatsApp"}
+                      </span>
+                    </a>
+
+                    <a
+                      href={`/order/${selectedOrder.orderCode}?token=${selectedOrder.accessToken}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 px-3.5 py-2.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>Buka Halaman Pembeli</span>
+                    </a>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(selectedOrder.id)}
+                      className="ml-auto inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-medium text-zinc-400 hover:bg-red-50 hover:text-red-600"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Hapus</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Purchased Photos List */}
+                <div className="mt-6 border-t border-zinc-100 pt-5">
+                  <p className="mb-3 text-xs font-bold uppercase tracking-wider text-zinc-500">
+                    Daftar Foto ({selectedOrder.items.length})
+                  </p>
+                  <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
+                    {selectedOrder.items.map((item) => (
+                      <div
+                        key={item.id}
+                        className="relative aspect-square overflow-hidden rounded-lg bg-zinc-200"
+                      >
+                        <img
+                          src={`/api/media/watermarked/${item.albumId}/${item.immichAssetId}?v=grid&wv=${watermarkVersion}`}
+                          alt={`#${item.photoNumber}`}
+                          className="h-full w-full object-cover"
+                        />
+                        <span className="absolute bottom-0.5 left-0.5 rounded bg-zinc-950/75 px-1 font-mono text-[9px] text-white">
+                          #{String(item.photoNumber).padStart(3, "0")}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      )}
+
+      {/* Zoom Proof Modal */}
+      {zoomProof && selectedOrder?.paymentProofPath && (
+        <div
+          onClick={() => setZoomProof(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/90 p-4 backdrop-blur"
+        >
+          <img
+            src={`/api/orders/${encodeURIComponent(selectedOrder.orderCode)}/proof?t=${encodeURIComponent(selectedOrder.paymentUploadedAt || "1")}`}
+            alt="Bukti bayar zoom"
+            className="max-h-[90vh] max-w-full rounded-2xl object-contain shadow-2xl"
+          />
+        </div>
+      )}
+    </AdminShell>
+  );
+}
+
+function StatusPill({ status }: { status: OrderStatus }) {
+  switch (status) {
+    case "VERIFIED":
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+          <CheckCircle2 className="h-3 w-3" />
+          Terverifikasi
+        </span>
+      );
+    case "WAITING_VERIFICATION":
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+          <Clock className="h-3 w-3" />
+          Perlu Cek
+        </span>
+      );
+    case "REJECTED":
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2.5 py-0.5 text-[11px] font-bold text-red-700">
+          <AlertTriangle className="h-3 w-3" />
+          Ditolak
+        </span>
+      );
+    default:
+      return (
+        <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-[11px] font-bold text-zinc-600">
+          Belum Bayar
+        </span>
+      );
+  }
+}
