@@ -1,4 +1,6 @@
+import crypto from "node:crypto";
 import dns from "node:dns";
+import https from "node:https";
 import { formatRupiah } from "./pricing";
 import type { AppSettings, OrderRecord } from "./types";
 
@@ -8,7 +10,129 @@ try {
   // ignore in restricted runtimes
 }
 
-const TELEGRAM_API_BASE = "https://api.telegram.org";
+const TELEGRAM_API_HOST = "api.telegram.org";
+const TELEGRAM_API_BASE = `https://${TELEGRAM_API_HOST}`;
+const DEFAULT_TIMEOUT_MS = 20_000;
+
+interface SimpleHttpResponse {
+  ok: boolean;
+  status: number;
+  text: () => Promise<string>;
+  json: () => Promise<unknown>;
+}
+
+/**
+ * Sends a clean IPv4-only HTTPS request to api.telegram.org without socket keep-alive pooling.
+ * Prevents Docker IPv6 blackholes and stale half-open keep-alive timeouts common with undici fetch.
+ */
+function telegramHttpsPost(params: {
+  path: string;
+  method: "GET" | "POST";
+  headers?: Record<string, string>;
+  body?: Buffer;
+  timeoutMs?: number;
+}): Promise<SimpleHttpResponse> {
+  const timeoutMs = params.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        hostname: TELEGRAM_API_HOST,
+        port: 443,
+        path: params.path,
+        method: params.method,
+        family: 4,
+        agent: false, // fresh connection avoids dead idle keep-alive sockets
+        headers: {
+          Connection: "close",
+          ...(params.headers ?? {}),
+          ...(params.body ? { "Content-Length": String(params.body.length) } : {}),
+        },
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer | string) => {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        });
+        res.on("end", () => {
+          const status = res.statusCode ?? 500;
+          const rawText = Buffer.concat(chunks).toString("utf8");
+          resolve({
+            ok: status >= 200 && status < 300,
+            status,
+            text: async () => rawText,
+            json: async () => JSON.parse(rawText),
+          });
+        });
+      }
+    );
+
+    req.setTimeout(timeoutMs, () => {
+      req.destroy(new Error(`Telegram API timeout (${Math.round(timeoutMs / 1000)}s)`));
+    });
+
+    req.on("error", (err) => reject(err));
+
+    if (params.body) {
+      req.write(params.body);
+    }
+    req.end();
+  });
+}
+
+async function telegramRequestWithRetry(params: {
+  path: string;
+  method: "GET" | "POST";
+  headers?: Record<string, string>;
+  body?: Buffer;
+  timeoutMs?: number;
+}): Promise<SimpleHttpResponse> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await telegramHttpsPost(params);
+    } catch (err) {
+      lastErr = err;
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 400));
+      }
+    }
+  }
+  throw lastErr;
+}
+
+function buildMultipartFormData(
+  fields: Record<string, string>,
+  file?: { fieldName: string; filename: string; contentType: string; data: Buffer }
+): { body: Buffer; contentType: string } {
+  const boundary = `----KejepretBoundary${crypto.randomBytes(12).toString("hex")}`;
+  const parts: Buffer[] = [];
+
+  for (const [key, val] of Object.entries(fields)) {
+    parts.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${val}\r\n`,
+        "utf8"
+      )
+    );
+  }
+
+  if (file) {
+    parts.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${file.fieldName}"; filename="${file.filename}"\r\nContent-Type: ${file.contentType}\r\n\r\n`,
+        "utf8"
+      )
+    );
+    parts.push(file.data);
+    parts.push(Buffer.from("\r\n", "utf8"));
+  }
+
+  parts.push(Buffer.from(`--${boundary}--\r\n`, "utf8"));
+  return {
+    body: Buffer.concat(parts),
+    contentType: `multipart/form-data; boundary=${boundary}`,
+  };
+}
 
 export function escapeTelegramHtml(input: string): string {
   return input
@@ -59,7 +183,9 @@ export function formatPaymentProofCaption(params: {
     new Set(order.items.map((i) => i.albumTitle?.trim()).filter(Boolean) as string[])
   );
   const albumSummary =
-    albumTitles.length > 0 ? ` (${albumTitles.slice(0, 2).join(", ")}${albumTitles.length > 2 ? ", dll." : ""})` : "";
+    albumTitles.length > 0
+      ? ` (${albumTitles.slice(0, 2).join(", ")}${albumTitles.length > 2 ? ", dll." : ""})`
+      : "";
 
   const totalLine =
     order.uniqueCode > 0
@@ -77,7 +203,10 @@ export function formatPaymentProofCaption(params: {
   ];
 
   if (order.paymentSenderName || order.paymentMethodNote) {
-    const sender = [order.paymentSenderName, order.paymentMethodNote ? `(${order.paymentMethodNote})` : ""]
+    const sender = [
+      order.paymentSenderName,
+      order.paymentMethodNote ? `(${order.paymentMethodNote})` : "",
+    ]
       .filter(Boolean)
       .join(" ");
     lines.push(`• <b>Pengirim / Via:</b> ${escapeTelegramHtml(sender)}`);
@@ -98,6 +227,65 @@ export function formatPaymentProofCaption(params: {
   return `${full.slice(0, 1016)}...`;
 }
 
+async function callTelegramJson(
+  token: string,
+  methodName: string,
+  payload?: Record<string, unknown>,
+  fetchImpl?: typeof fetch
+): Promise<SimpleHttpResponse> {
+  const path = `/bot${token}/${methodName}`;
+  const bodyStr = payload ? JSON.stringify(payload) : undefined;
+  if (fetchImpl) {
+    return fetchImpl(`${TELEGRAM_API_BASE}${path}`, {
+      method: payload ? "POST" : "GET",
+      headers: payload ? { "Content-Type": "application/json" } : undefined,
+      body: bodyStr,
+      signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+    });
+  }
+  return telegramRequestWithRetry({
+    path,
+    method: payload ? "POST" : "GET",
+    headers: payload ? { "Content-Type": "application/json" } : undefined,
+    body: bodyStr ? Buffer.from(bodyStr, "utf8") : undefined,
+  });
+}
+
+async function callTelegramPhoto(
+  token: string,
+  fields: Record<string, string>,
+  photoBuffer: Buffer,
+  filename: string,
+  fetchImpl?: typeof fetch
+): Promise<SimpleHttpResponse> {
+  const path = `/bot${token}/sendPhoto`;
+  if (fetchImpl) {
+    const fd = new FormData();
+    for (const [k, v] of Object.entries(fields)) {
+      fd.append(k, v);
+    }
+    fd.append("photo", new Blob([new Uint8Array(photoBuffer)], { type: "image/jpeg" }), filename);
+    return fetchImpl(`${TELEGRAM_API_BASE}${path}`, {
+      method: "POST",
+      body: fd,
+      signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+    });
+  }
+
+  const mp = buildMultipartFormData(fields, {
+    fieldName: "photo",
+    filename,
+    contentType: "image/jpeg",
+    data: photoBuffer,
+  });
+  return telegramRequestWithRetry({
+    path,
+    method: "POST",
+    headers: { "Content-Type": mp.contentType },
+    body: mp.body,
+  });
+}
+
 export async function notifyTelegramPaymentProof(params: {
   order: OrderRecord;
   proofBuffer?: Buffer | null;
@@ -107,7 +295,7 @@ export async function notifyTelegramPaymentProof(params: {
   >;
   fetchImpl?: typeof fetch;
 }): Promise<{ sent: number; failed: number }> {
-  const { order, proofBuffer, settings, fetchImpl = fetch } = params;
+  const { order, proofBuffer, settings, fetchImpl } = params;
   if (!settings.telegramEnabled) return { sent: 0, failed: 0 };
 
   const token = settings.telegramBotToken?.trim();
@@ -141,22 +329,20 @@ export async function notifyTelegramPaymentProof(params: {
         let delivered = false;
 
         if (proofBuffer && proofBuffer.length > 0) {
-          const fd = new FormData();
-          fd.append("chat_id", chatId);
-          fd.append("caption", caption);
-          fd.append("parse_mode", "HTML");
-          if (replyMarkup) fd.append("reply_markup", replyMarkup);
-          fd.append(
-            "photo",
-            new Blob([new Uint8Array(proofBuffer)], { type: "image/jpeg" }),
-            `bukti_${order.orderCode}.jpg`
-          );
+          const fields: Record<string, string> = {
+            chat_id: chatId,
+            caption,
+            parse_mode: "HTML",
+          };
+          if (replyMarkup) fields.reply_markup = replyMarkup;
 
-          const photoRes = await fetchImpl(`${TELEGRAM_API_BASE}/bot${token}/sendPhoto`, {
-            method: "POST",
-            body: fd,
-            signal: AbortSignal.timeout(12_000),
-          });
+          const photoRes = await callTelegramPhoto(
+            token,
+            fields,
+            proofBuffer,
+            `bukti_${order.orderCode}.jpg`,
+            fetchImpl
+          );
           if (photoRes.ok) {
             delivered = true;
           } else {
@@ -176,12 +362,7 @@ export async function notifyTelegramPaymentProof(params: {
           if (replyMarkup) {
             msgBody.reply_markup = JSON.parse(replyMarkup);
           }
-          const msgRes = await fetchImpl(`${TELEGRAM_API_BASE}/bot${token}/sendMessage`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(msgBody),
-            signal: AbortSignal.timeout(12_000),
-          });
+          const msgRes = await callTelegramJson(token, "sendMessage", msgBody, fetchImpl);
           if (msgRes.ok) {
             delivered = true;
           } else {
@@ -213,7 +394,7 @@ export async function testTelegramBot(params: {
   sentCount: number;
   error?: string;
 }> {
-  const { fetchImpl = fetch } = params;
+  const { fetchImpl } = params;
   const token = params.botToken.trim();
   const chatIds = parseTelegramChatIds(params.chatId);
 
@@ -230,10 +411,7 @@ export async function testTelegramBot(params: {
   }
 
   try {
-    const meRes = await fetchImpl(`${TELEGRAM_API_BASE}/bot${token}/getMe`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(10_000),
-    });
+    const meRes = await callTelegramJson(token, "getMe", undefined, fetchImpl);
     const meJson = (await meRes.json()) as {
       ok?: boolean;
       result?: { username?: string };
@@ -260,16 +438,16 @@ export async function testTelegramBot(params: {
     const errors: string[] = [];
 
     for (const cid of chatIds) {
-      const sendRes = await fetchImpl(`${TELEGRAM_API_BASE}/bot${token}/sendMessage`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const sendRes = await callTelegramJson(
+        token,
+        "sendMessage",
+        {
           chat_id: cid,
           text,
           parse_mode: "HTML",
-        }),
-        signal: AbortSignal.timeout(10_000),
-      });
+        },
+        fetchImpl
+      );
       const sendJson = (await sendRes.json()) as { ok?: boolean; description?: string };
       if (sendRes.ok && sendJson.ok) {
         sentCount += 1;
