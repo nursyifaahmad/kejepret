@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -78,6 +78,46 @@ function getActiveStepIndex(status: OrderStatus): number {
   }
 }
 
+const MANUAL_REFRESH_DURATION_MS = 2500;
+
+function formatClockTime(date = new Date()): string {
+  return date.toLocaleTimeString("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
+function buildRefreshFeedback(status: OrderStatus): {
+  message: string;
+  tone: "info" | "success" | "warning";
+} {
+  const time = formatClockTime();
+  switch (status) {
+    case "VERIFIED":
+      return {
+        message: `Diperbarui pukul ${time} — Pembayaran terverifikasi! Foto asli tanpa watermark sudah terbuka.`,
+        tone: "success",
+      };
+    case "WAITING_VERIFICATION":
+      return {
+        message: `Diperbarui pukul ${time} — Status masih menunggu verifikasi admin.`,
+        tone: "info",
+      };
+    case "REJECTED":
+      return {
+        message: `Diperbarui pukul ${time} — Bukti pembayaran ditolak, silakan upload ulang.`,
+        tone: "warning",
+      };
+    default:
+      return {
+        message: `Diperbarui pukul ${time} — Menunggu pembayaran QRIS & upload bukti.`,
+        tone: "info",
+      };
+  }
+}
+
 export function OrderDetailClient({
   orderCode,
   token,
@@ -90,6 +130,25 @@ export function OrderDetailClient({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [manualRefreshing, setManualRefreshing] = useState(false);
+  const [refreshFeedback, setRefreshFeedback] = useState<{
+    message: string;
+    tone: "info" | "success" | "warning";
+  } | null>(null);
+
+  const manualRefreshingRef = useRef(false);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (feedbackTimerRef.current) {
+        clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
 
   // Proof upload state
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -103,14 +162,41 @@ export function OrderDetailClient({
   const [cleanLightboxItem, setCleanLightboxItem] = useState<OrderItemRecord | null>(null);
 
   const fetchOrder = useCallback(
-    async (silent = false) => {
-      if (!silent) setLoading(true);
-      else setRefreshing(true);
+    async (options?: { silent?: boolean; manual?: boolean }) => {
+      const silent = options?.silent ?? false;
+      const manual = options?.manual ?? false;
+
+      if (manual) {
+        if (manualRefreshingRef.current) return;
+        manualRefreshingRef.current = true;
+        setManualRefreshing(true);
+        setRefreshFeedback(null);
+        if (feedbackTimerRef.current) {
+          clearTimeout(feedbackTimerRef.current);
+          feedbackTimerRef.current = null;
+        }
+      } else if (silent) {
+        if (manualRefreshingRef.current) return;
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+
       try {
-        const res = await fetch(
+        const fetchPromise = fetch(
           `/api/orders/${encodeURIComponent(orderCode)}?token=${encodeURIComponent(token)}`,
           { cache: "no-store" }
         );
+
+        const [res] = manual
+          ? await Promise.all([
+              fetchPromise,
+              new Promise((resolve) => setTimeout(resolve, MANUAL_REFRESH_DURATION_MS)),
+            ])
+          : [await fetchPromise];
+
+        if (!mountedRef.current) return;
+
         const json = (await res.json()) as OrderApiData & { error?: string };
         if (!res.ok) {
           setError(json.error || "Gagal memuat pesanan.");
@@ -127,25 +213,47 @@ export function OrderDetailClient({
             createdAt: json.order.createdAt,
           });
         }
+        if (manual) {
+          setRefreshFeedback(buildRefreshFeedback(json.order.status));
+          feedbackTimerRef.current = setTimeout(() => {
+            if (mountedRef.current) setRefreshFeedback(null);
+          }, 5000);
+        }
       } catch {
-        setError("Gagal terhubung ke server.");
+        if (!mountedRef.current) return;
+        if (manual) {
+          setRefreshFeedback({
+            message: "Gagal memeriksa status. Periksa koneksi internet lalu coba lagi.",
+            tone: "warning",
+          });
+        } else {
+          setError("Gagal terhubung ke server.");
+        }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (mountedRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+          if (manual) {
+            setManualRefreshing(false);
+          }
+        }
+        if (manual) {
+          manualRefreshingRef.current = false;
+        }
       }
     },
     [orderCode, saveRecentOrder, token]
   );
 
   useEffect(() => {
-    fetchOrder(false);
+    fetchOrder({ silent: false });
   }, [fetchOrder]);
 
   // Auto-poll every 10s while waiting for admin verification so photos unlock automatically!
   useEffect(() => {
     if (data?.order.status !== "WAITING_VERIFICATION") return;
     const interval = setInterval(() => {
-      fetchOrder(true);
+      fetchOrder({ silent: true });
     }, 10_000);
     return () => clearInterval(interval);
   }, [data?.order.status, fetchOrder]);
@@ -193,7 +301,7 @@ export function OrderDetailClient({
 
       setSelectedFile(null);
       setPreviewUrl(null);
-      await fetchOrder(true);
+      await fetchOrder({ silent: true });
     } catch {
       setUploadError("Koneksi terputus saat mengunggah bukti.");
     } finally {
@@ -312,15 +420,61 @@ export function OrderDetailClient({
 
           <button
             type="button"
-            onClick={() => fetchOrder(true)}
-            disabled={refreshing}
-            className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-100"
+            onClick={() => fetchOrder({ silent: true, manual: true })}
+            disabled={manualRefreshing}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
+              manualRefreshing
+                ? "cursor-wait border-amber-300 bg-amber-50 text-amber-900"
+                : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100"
+            }`}
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-            <span>Cek Status</span>
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${manualRefreshing || refreshing ? "animate-spin" : ""}`}
+            />
+            <span>{manualRefreshing ? "Memeriksa..." : "Cek Status"}</span>
           </button>
         </div>
       </div>
+
+      {/* Live Manual Refresh Progress / Feedback Banner */}
+      {manualRefreshing && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-4 overflow-hidden rounded-2xl border border-amber-200 bg-amber-50/90 shadow-sm"
+        >
+          <div className="flex items-center gap-2.5 px-4 py-3 text-xs font-semibold text-amber-950">
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-600" />
+            <span>Sedang memeriksa status pembayaran terbaru ke server...</span>
+          </div>
+          <div className="h-1 w-full bg-amber-200/70">
+            <div className="animate-status-refresh h-full w-full bg-amber-500" />
+          </div>
+        </div>
+      )}
+
+      {!manualRefreshing && refreshFeedback && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`mt-4 flex items-center gap-2.5 rounded-2xl border px-4 py-3 text-xs font-semibold shadow-sm ${
+            refreshFeedback.tone === "success"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+              : refreshFeedback.tone === "warning"
+              ? "border-red-200 bg-red-50 text-red-900"
+              : "border-zinc-200 bg-white text-zinc-700"
+          }`}
+        >
+          {refreshFeedback.tone === "success" ? (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+          ) : refreshFeedback.tone === "warning" ? (
+            <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
+          ) : (
+            <Clock className="h-4 w-4 shrink-0 text-amber-600" />
+          )}
+          <span>{refreshFeedback.message}</span>
+        </div>
+      )}
 
       {/* 4-Step Progress Bar */}
       <div className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -581,11 +735,18 @@ export function OrderDetailClient({
                   )}
                   <button
                     type="button"
-                    onClick={() => fetchOrder(true)}
-                    className="inline-flex items-center gap-2 rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm font-semibold text-zinc-800 hover:bg-zinc-50"
+                    disabled={manualRefreshing}
+                    onClick={() => fetchOrder({ silent: true, manual: true })}
+                    className={`inline-flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition-colors ${
+                      manualRefreshing
+                        ? "cursor-wait border-amber-300 bg-amber-50 text-amber-900"
+                        : "border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50"
+                    }`}
                   >
-                    <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
-                    <span>Perbarui Status</span>
+                    <RefreshCw
+                      className={`h-4 w-4 ${manualRefreshing || refreshing ? "animate-spin" : ""}`}
+                    />
+                    <span>{manualRefreshing ? "Memperbarui status..." : "Perbarui Status"}</span>
                   </button>
                 </div>
               </div>

@@ -37,3 +37,17 @@ body {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+@keyframes status-refresh-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.animate-status-refresh {
+  transform-origin: left center;
+  animation: status-refresh-fill 2.5s linear forwards;
+}
