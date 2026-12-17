@@ -141,6 +141,12 @@ function seedDefaultSettings(db: DatabaseSync): void {
     default_price_per_photo: "5000",
     payment_instructions:
       "Scan QRIS di atas melalui aplikasi m-Banking atau e-Wallet (GoPay, OVO, DANA, ShopeePay, SeaBank, BCA, BRI, Mandiri), pastikan nominal sesuai, lalu upload screenshot bukti transfer di bawah.",
+    telegram_enabled:
+      process.env.TELEGRAM_BOT_TOKEN?.trim() && process.env.TELEGRAM_CHAT_ID?.trim()
+        ? "true"
+        : "false",
+    telegram_bot_token: process.env.TELEGRAM_BOT_TOKEN?.trim() || "",
+    telegram_chat_id: process.env.TELEGRAM_CHAT_ID?.trim() || "",
   };
 
   const stmt = db.prepare(
@@ -243,6 +249,9 @@ export function getAppSettings(): AppSettings {
     paymentInstructions:
       map.get("payment_instructions") ||
       "Scan QRIS di atas, bayar sesuai nominal, lalu upload bukti transfer.",
+    telegramEnabled: map.get("telegram_enabled") === "true",
+    telegramBotToken: map.get("telegram_bot_token") || "",
+    telegramChatId: map.get("telegram_chat_id") || "",
   };
 }
 
@@ -283,6 +292,9 @@ export function updateAppSettings(patch: Partial<AppSettings>): AppSettings {
     ["qrisUniqueCodeEnabled", "qris_unique_code_enabled", (v) => (v ? "true" : "false")],
     ["defaultPricePerPhoto", "default_price_per_photo", (v) => String(Math.max(0, Math.round(Number(v) || 5000)))],
     ["paymentInstructions", "payment_instructions", (v) => String(v).trim()],
+    ["telegramEnabled", "telegram_enabled", (v) => (v ? "true" : "false")],
+    ["telegramBotToken", "telegram_bot_token", (v) => String(v).trim()],
+    ["telegramChatId", "telegram_chat_id", (v) => String(v).trim()],
   ];
 
   for (const [prop, dbKey, serializer] of mappings) {

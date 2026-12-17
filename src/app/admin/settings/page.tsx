@@ -7,6 +7,7 @@ import {
   Loader2,
   QrCode,
   Save,
+  Send,
   Server,
   Shield,
   Sliders,
@@ -36,6 +37,9 @@ interface SettingsPayload {
   qrisUniqueCodeEnabled: boolean;
   defaultPricePerPhoto: number;
   paymentInstructions: string;
+  telegramEnabled: boolean;
+  hasTelegramBotToken: boolean;
+  telegramChatId: string;
 }
 
 export default function AdminSettingsPage() {
@@ -47,6 +51,7 @@ export default function AdminSettingsPage() {
 
   // Secret inputs not pre-filled
   const [newApiKey, setNewApiKey] = useState("");
+  const [newTelegramBotToken, setNewTelegramBotToken] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
 
@@ -57,6 +62,15 @@ export default function AdminSettingsPage() {
     version: string | null;
     authenticated: boolean;
     albumCount: number | null;
+    error?: string;
+  } | null>(null);
+
+  // Telegram test state
+  const [testingTelegram, setTestingTelegram] = useState(false);
+  const [telegramTestResult, setTelegramTestResult] = useState<{
+    ok: boolean;
+    botUsername: string | null;
+    sentCount: number;
     error?: string;
   } | null>(null);
 
@@ -107,9 +121,14 @@ export default function AdminSettingsPage() {
         qrisUniqueCodeEnabled: settings.qrisUniqueCodeEnabled,
         defaultPricePerPhoto: settings.defaultPricePerPhoto,
         paymentInstructions: settings.paymentInstructions,
+        telegramEnabled: settings.telegramEnabled,
+        telegramChatId: settings.telegramChatId,
       };
       if (newApiKey.trim()) {
         body.immichApiKey = newApiKey.trim();
+      }
+      if (newTelegramBotToken.trim()) {
+        body.telegramBotToken = newTelegramBotToken.trim();
       }
       if (newPassword.trim()) {
         body.currentPassword = currentPassword;
@@ -128,12 +147,40 @@ export default function AdminSettingsPage() {
       }
       if (json.settings) setSettings(json.settings);
       setNewApiKey("");
+      setNewTelegramBotToken("");
       setCurrentPassword("");
       setNewPassword("");
       setPreviewNonce((n) => n + 1);
       flashToast("Pengaturan berhasil disimpan!");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleTestTelegram() {
+    if (!settings) return;
+    setTestingTelegram(true);
+    setTelegramTestResult(null);
+    try {
+      const res = await fetch("/api/admin/telegram/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          botToken: newTelegramBotToken.trim() || undefined,
+          chatId: settings.telegramChatId.trim() || undefined,
+        }),
+      });
+      const json = await res.json();
+      setTelegramTestResult(json);
+    } catch {
+      setTelegramTestResult({
+        ok: false,
+        botUsername: null,
+        sentCount: 0,
+        error: "Gagal menghubungi server.",
+      });
+    } finally {
+      setTestingTelegram(false);
     }
   }
 
@@ -383,7 +430,135 @@ export default function AdminSettingsPage() {
           )}
         </section>
 
-        {/* 3. Pembayaran QRIS */}
+        {/* 3. Notifikasi Bot Telegram */}
+        <section className="rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <Send className="h-5 w-5 text-sky-600" />
+              <h2 className="font-[family-name:var(--font-display)] text-lg font-bold text-zinc-950">
+                Notifikasi Bot Telegram (Bukti Bayar Masuk)
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={handleTestTelegram}
+              disabled={testingTelegram}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2 text-xs font-bold text-sky-900 hover:bg-sky-100 disabled:opacity-60"
+            >
+              {testingTelegram ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Send className="h-3.5 w-3.5" />
+              )}
+              <span>Kirim Pesan Test Telegram</span>
+            </button>
+          </div>
+
+          <label className="mb-4 flex cursor-pointer items-center gap-2.5 rounded-2xl border border-zinc-200 bg-zinc-50 p-3.5 text-xs">
+            <input
+              type="checkbox"
+              checked={settings.telegramEnabled}
+              onChange={(e) => setSettings({ ...settings, telegramEnabled: e.target.checked })}
+              className="h-4 w-4 rounded accent-zinc-950"
+            />
+            <span>
+              <strong>Aktifkan Notifikasi Telegram Otomatis</strong> — setiap ada konsumen yang
+              mengunggah bukti bayar QRIS, foto bukti beserta detail pesanan langsung dikirim ke
+              Telegram Anda.
+            </span>
+          </label>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 flex items-center justify-between text-xs font-bold text-zinc-700">
+                <span>
+                  Telegram Bot Token{" "}
+                  {settings.hasTelegramBotToken && (
+                    <span className="ml-1 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] text-emerald-800">
+                      Tersimpan
+                    </span>
+                  )}
+                </span>
+                {settings.hasTelegramBotToken && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await fetch("/api/admin/settings", {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ clearTelegramBotToken: true }),
+                      });
+                      await loadSettings();
+                      flashToast("Bot Token Telegram dihapus.");
+                    }}
+                    className="text-[11px] font-semibold text-red-600 hover:underline"
+                  >
+                    Hapus Token
+                  </button>
+                )}
+              </label>
+              <input
+                type="password"
+                value={newTelegramBotToken}
+                onChange={(e) => setNewTelegramBotToken(e.target.value)}
+                placeholder={
+                  settings.hasTelegramBotToken
+                    ? "Biarkan kosong jika tidak diubah"
+                    : "Contoh: 7123456789:AAH..."
+                }
+                className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 font-mono text-sm focus:border-zinc-950 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-zinc-700">
+                Telegram Chat ID (Pribadi / Grup)
+              </label>
+              <input
+                type="text"
+                value={settings.telegramChatId}
+                onChange={(e) => setSettings({ ...settings, telegramChatId: e.target.value })}
+                placeholder="Contoh: 123456789 atau -1001234567890"
+                className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 font-mono text-sm focus:border-zinc-950 focus:outline-none"
+              />
+              <p className="mt-1 text-[11px] text-zinc-500">
+                Bisa diisi lebih dari 1 Chat ID (pisahkan dengan koma) untuk kirim ke beberapa
+                admin / grup tim.
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-3.5 text-[11px] leading-relaxed text-zinc-600">
+            <strong className="text-zinc-800">Cara cepat setup Bot Telegram:</strong> 1) Chat{" "}
+            <span className="font-mono font-semibold text-zinc-900">@BotFather</span> lalu ketik{" "}
+            <span className="font-mono">/newbot</span> untuk mendapatkan <em>Bot Token</em>. 2)
+            Buka bot baru Anda lalu tekan <strong>Start</strong>. 3) Cek <em>Chat ID</em> Anda lewat{" "}
+            <span className="font-mono font-semibold text-zinc-900">@userinfobot</span>, tempel di
+            atas, lalu klik <strong>Kirim Pesan Test Telegram</strong> &amp; simpan.
+          </div>
+
+          {telegramTestResult && (
+            <div
+              className={`mt-4 rounded-xl border px-4 py-3 text-xs font-semibold ${
+                telegramTestResult.ok
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  : "border-red-200 bg-red-50 text-red-800"
+              }`}
+            >
+              {telegramTestResult.ok ? (
+                <span>
+                  Berhasil! Bot {telegramTestResult.botUsername || "Telegram"} terhubung &amp; pesan
+                  test terkirim ke {telegramTestResult.sentCount} tujuan. Jangan lupa klik{" "}
+                  <strong>Simpan Semua Pengaturan</strong> di bawah.
+                </span>
+              ) : (
+                <span>{telegramTestResult.error || "Pengujian Bot Telegram gagal."}</span>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* 4. Pembayaran QRIS */}
         <section className="rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm">
           <div className="mb-4 flex items-center gap-2.5">
             <QrCode className="h-5 w-5 text-amber-600" />

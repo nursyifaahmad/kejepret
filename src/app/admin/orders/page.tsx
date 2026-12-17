@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -46,6 +46,14 @@ export default function AdminOrdersPage() {
   const [rejectReason, setRejectReason] = useState(REJECT_PRESETS[0]);
   const [acting, setActing] = useState(false);
   const [zoomProof, setZoomProof] = useState(false);
+  const focusCodeRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const focusParam = new URLSearchParams(window.location.search).get("focus")?.trim();
+    if (focusParam) {
+      focusCodeRef.current = focusParam.toUpperCase();
+    }
+  }, []);
 
   const loadOrders = useCallback(async () => {
     setLoading(true);
@@ -66,6 +74,15 @@ export default function AdminOrdersPage() {
       setBrandName(json.brandName);
       setWatermarkVersion(json.watermarkVersion);
       setSelectedOrder((prev) => {
+        if (focusCodeRef.current) {
+          const target = json.orders.find(
+            (o) => o.orderCode.toUpperCase() === focusCodeRef.current
+          );
+          if (target) {
+            focusCodeRef.current = null;
+            return target;
+          }
+        }
         if (!prev) return json.orders[0] ?? null;
         return json.orders.find((o) => o.id === prev.id) ?? json.orders[0] ?? null;
       });

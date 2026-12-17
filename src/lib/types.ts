@@ -122,6 +122,9 @@ export interface AppSettings {
   qrisUniqueCodeEnabled: boolean;
   defaultPricePerPhoto: number;
   paymentInstructions: string;
+  telegramEnabled: boolean;
+  telegramBotToken: string;
+  telegramChatId: string;
 }
 
 export interface PublicBrandSettings {

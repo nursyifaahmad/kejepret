@@ -31,6 +31,10 @@ const patchSettingsSchema = z.object({
   qrisUniqueCodeEnabled: z.boolean().optional(),
   defaultPricePerPhoto: z.number().min(0).max(10_000_000).optional(),
   paymentInstructions: z.string().trim().max(600).optional(),
+  telegramEnabled: z.boolean().optional(),
+  telegramBotToken: z.string().trim().max(200).optional(),
+  clearTelegramBotToken: z.boolean().optional(),
+  telegramChatId: z.string().trim().max(300).optional(),
   // Optional password update
   currentPassword: z.string().optional(),
   newPassword: z.string().min(6, "Password baru minimal 6 karakter").max(120).optional(),
@@ -46,6 +50,8 @@ export async function GET() {
       ...s,
       hasImmichApiKey: Boolean(s.immichApiKey),
       immichApiKey: "", // never return secret in full
+      hasTelegramBotToken: Boolean(s.telegramBotToken),
+      telegramBotToken: "", // never return secret in full
       hasQrisImage: Boolean(s.qrisImagePath),
       hasWatermarkLogo: Boolean(s.watermarkLogoPath),
       qrisPayloadValid: s.qrisRawPayload ? isValidQrisPayload(s.qrisRawPayload) : false,
@@ -125,6 +131,17 @@ export async function PATCH(req: NextRequest) {
   if (d.paymentInstructions !== undefined) {
     patch.paymentInstructions = d.paymentInstructions;
   }
+  if (d.telegramEnabled !== undefined) {
+    patch.telegramEnabled = d.telegramEnabled;
+  }
+  if (d.clearTelegramBotToken) {
+    patch.telegramBotToken = "";
+  } else if (d.telegramBotToken) {
+    patch.telegramBotToken = d.telegramBotToken;
+  }
+  if (d.telegramChatId !== undefined) {
+    patch.telegramChatId = d.telegramChatId;
+  }
 
   const updated = updateAppSettings(patch);
   return NextResponse.json({
@@ -133,6 +150,8 @@ export async function PATCH(req: NextRequest) {
       ...updated,
       hasImmichApiKey: Boolean(updated.immichApiKey),
       immichApiKey: "",
+      hasTelegramBotToken: Boolean(updated.telegramBotToken),
+      telegramBotToken: "",
       hasQrisImage: Boolean(updated.qrisImagePath),
       hasWatermarkLogo: Boolean(updated.watermarkLogoPath),
       qrisPayloadValid: updated.qrisRawPayload ? isValidQrisPayload(updated.qrisRawPayload) : false,

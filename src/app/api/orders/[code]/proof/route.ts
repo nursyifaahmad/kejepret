@@ -3,9 +3,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
-import { attachPaymentProof, getOrderByCode } from "@/lib/db";
+import { attachPaymentProof, getAppSettings, getOrderByCode } from "@/lib/db";
 import { ensureDataDirs, getProofUploadsDir, resolveSafeFilePath } from "@/lib/paths";
 import { authorizeOrderAccess, jsonError } from "@/lib/server-helpers";
+import { notifyTelegramPaymentProof } from "@/lib/telegram";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -114,6 +115,17 @@ export async function POST(
     senderName,
     methodNote,
   });
+
+  if (updated) {
+    // Non-blocking Telegram notification with the uploaded payment receipt image
+    void notifyTelegramPaymentProof({
+      order: updated,
+      proofBuffer: safeJpeg,
+      settings: getAppSettings(),
+    }).catch((err) => {
+      console.error("[telegram-proof-notify]", err);
+    });
+  }
 
   return NextResponse.json({
     success: true,
