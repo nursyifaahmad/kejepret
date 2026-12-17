@@ -32,7 +32,6 @@ export function CheckoutClient({ uniqueCodeEnabled }: { uniqueCodeEnabled: boole
 
   const [buyerName, setBuyerName] = useState("");
   const [buyerWhatsapp, setBuyerWhatsapp] = useState("");
-  const [buyerNote, setBuyerNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,7 +47,6 @@ export function CheckoutClient({ uniqueCodeEnabled }: { uniqueCodeEnabled: boole
         body: JSON.stringify({
           buyerName,
           buyerWhatsapp,
-          buyerNote,
           items: items.map((i) => ({
             albumId: i.albumId,
             immichAssetId: i.immichAssetId,
@@ -178,19 +176,6 @@ export function CheckoutClient({ uniqueCodeEnabled }: { uniqueCodeEnabled: boole
                   onChange={(e) => setBuyerWhatsapp(e.target.value)}
                   placeholder="Contoh: 081234567890"
                   className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 font-mono text-sm text-zinc-950 focus:border-zinc-950 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-sm font-semibold text-zinc-800">
-                  Catatan Tambahan <span className="font-normal text-zinc-400">(Opsional)</span>
-                </label>
-                <input
-                  type="text"
-                  value={buyerNote}
-                  onChange={(e) => setBuyerNote(e.target.value)}
-                  placeholder="Misal: Kelas 11 IPA 2 / Nomor BIB / Nama Tim"
-                  className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm text-zinc-950 focus:border-zinc-950 focus:outline-none"
                 />
               </div>
             </div>

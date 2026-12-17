@@ -170,8 +170,6 @@ export function OrderDetailClient({
   // Proof upload state
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [senderName, setSenderName] = useState("");
-  const [methodNote, setMethodNote] = useState("");
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
@@ -313,8 +311,6 @@ export function OrderDetailClient({
     try {
       const fd = new FormData();
       fd.append("file", selectedFile);
-      fd.append("senderName", senderName);
-      fd.append("methodNote", methodNote);
 
       const res = await fetch(
         `/api/orders/${encodeURIComponent(orderCode)}/proof?token=${encodeURIComponent(token)}`,
@@ -918,33 +914,6 @@ export function OrderDetailClient({
                     onChange={(e) => handleFilePick(e.target.files?.[0] ?? null)}
                   />
                 </label>
-
-                <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-zinc-700">
-                      Nama Pengirim (Opsional)
-                    </label>
-                    <input
-                      type="text"
-                      value={senderName}
-                      onChange={(e) => setSenderName(e.target.value)}
-                      placeholder="Sesuai akun e-wallet/bank"
-                      className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-zinc-950 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-zinc-700">
-                      Aplikasi Pembayaran (Opsional)
-                    </label>
-                    <input
-                      type="text"
-                      value={methodNote}
-                      onChange={(e) => setMethodNote(e.target.value)}
-                      placeholder="Misal: GoPay / DANA / BCA"
-                      className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-zinc-950 focus:outline-none"
-                    />
-                  </div>
-                </div>
 
                 <button
                   type="submit"
