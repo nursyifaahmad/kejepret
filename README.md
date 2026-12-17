@@ -27,7 +27,7 @@ nano .env
 
 Isi minimal variabel berikut di `.env`:
 ```env
-APP_PORT=3000
+APP_PORT=4040
 PUBLIC_BASE_URL=https://kejepret.ahmadnursyifa.my.id
 IMMICH_BASE_URL=https://foto.ahmadnursyifa.my.id
 ADMIN_PASSWORD=ganti-password-admin-kuat-anda
@@ -53,7 +53,7 @@ cd /mnt/storage2/kejepret && git pull origin main && docker compose up -d --buil
 ```
 
 ### 3. Reverse Proxy (Nginx / Cloudflare Tunnel)
-Arahkan domain website Anda ke `http://127.0.0.1:${APP_PORT}` (default `3000`). Jika memakai Nginx, pastikan `client_max_body_size 15m;` agar upload bukti bayar beresolusi tinggi berjalan lancar.
+Arahkan domain website Anda ke `http://127.0.0.1:${APP_PORT}` (default `4040`). Jika memakai Nginx, pastikan `client_max_body_size 15m;` agar upload bukti bayar beresolusi tinggi berjalan lancar.
 
 ---
 
