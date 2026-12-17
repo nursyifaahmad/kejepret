@@ -10,6 +10,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
+import { RecentOrderBanner } from "@/components/RecentOrderBanner";
 import { getPublicBrandSettings, listAlbums } from "@/lib/db";
 import { formatRupiah } from "@/lib/pricing";
 
@@ -37,6 +38,7 @@ export default function HomePage() {
   return (
     <div className="min-h-screen bg-[#FAF9F6]">
       <Navbar brandName={brand.brandName} />
+      <RecentOrderBanner />
 
       {/* Editorial Dark Hero */}
       <section className="relative overflow-hidden bg-zinc-950 text-white">

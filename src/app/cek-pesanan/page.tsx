@@ -9,7 +9,10 @@ export default function CekPesananPage() {
   return (
     <div className="min-h-screen bg-[#FAF9F6]">
       <Navbar brandName={brand.brandName} />
-      <LookupOrderClient />
+      <LookupOrderClient
+        brandName={brand.brandName}
+        adminWhatsapp={brand.adminWhatsapp}
+      />
     </div>
   );
 }

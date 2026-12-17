@@ -6,7 +6,7 @@ import { useCart } from "@/context/CartContext";
 import { CartDrawer } from "./CartDrawer";
 
 export function Navbar({ brandName = "Kejepret" }: { brandName?: string }) {
-  const { totalCount, setDrawerOpen } = useCart();
+  const { totalCount, setDrawerOpen, hydrated, recentOrders } = useCart();
 
   return (
     <>
@@ -28,6 +28,11 @@ export function Navbar({ brandName = "Kejepret" }: { brandName?: string }) {
             >
               <ReceiptText className="h-4 w-4 text-zinc-500" />
               <span>Cek Pesanan</span>
+              {hydrated && recentOrders.length > 0 && (
+                <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-amber-100 px-1.5 py-0.5 font-mono text-[11px] font-bold text-amber-900">
+                  {recentOrders.length}
+                </span>
+              )}
             </Link>
 
             <button

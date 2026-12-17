@@ -79,6 +79,23 @@ function getActiveStepIndex(status: OrderStatus): number {
 }
 
 const MANUAL_REFRESH_DURATION_MS = 2500;
+const VERIFICATION_WAIT_LIMIT_MS = 5 * 60 * 1000; // 5 menit
+const FALLBACK_ADMIN_WHATSAPP = "6285179981104";
+
+function formatLocalWaDisplay(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.startsWith("62")) {
+    return "0" + digits.slice(2);
+  }
+  return digits || "085179981104";
+}
+
+function formatCountdownMs(ms: number): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
 
 function formatClockTime(date = new Date()): string {
   return date.toLocaleTimeString("id-ID", {
@@ -160,6 +177,7 @@ export function OrderDetailClient({
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [cleanLightboxItem, setCleanLightboxItem] = useState<OrderItemRecord | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const fetchOrder = useCallback(
     async (options?: { silent?: boolean; manual?: boolean }) => {
@@ -257,6 +275,16 @@ export function OrderDetailClient({
     }, 10_000);
     return () => clearInterval(interval);
   }, [data?.order.status, fetchOrder]);
+
+  // 1-second timer for the 5-minute verification countdown & escalation notice
+  useEffect(() => {
+    if (data?.order.status !== "WAITING_VERIFICATION") return;
+    setNowMs(Date.now());
+    const tick = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(tick);
+  }, [data?.order.status]);
 
   function handleFilePick(file: File | null) {
     setUploadError(null);
@@ -356,11 +384,23 @@ export function OrderDetailClient({
   const proofImgUrl = `/api/orders/${encodeURIComponent(order.orderCode)}/proof?token=${encodeURIComponent(token)}&t=${encodeURIComponent(order.paymentUploadedAt || "1")}`;
   const zipUrl = `/api/orders/${encodeURIComponent(order.orderCode)}/download-zip?token=${encodeURIComponent(token)}`;
 
-  const adminWaUrl = brand.adminWhatsapp
-    ? `https://wa.me/${brand.adminWhatsapp}?text=${encodeURIComponent(
-        `Halo Admin ${brand.brandName}, saya ${order.buyerName} sudah mengunggah bukti pembayaran QRIS untuk pesanan *${order.orderCode}* sebesar ${formatRupiah(order.totalAmount)}. Mohon bantu verifikasi ya, terima kasih!`
-      )}`
-    : null;
+  const effectiveAdminWa = (brand.adminWhatsapp || FALLBACK_ADMIN_WHATSAPP).replace(/\D/g, "");
+  const displayAdminWa = formatLocalWaDisplay(effectiveAdminWa);
+
+  const uploadedTimestampMs = order.paymentUploadedAt
+    ? Date.parse(order.paymentUploadedAt)
+    : Date.parse(order.createdAt);
+  const elapsedWaitMs =
+    Number.isFinite(uploadedTimestampMs) ? Math.max(0, nowMs - uploadedTimestampMs) : 0;
+  const remainingWaitMs = Math.max(0, VERIFICATION_WAIT_LIMIT_MS - elapsedWaitMs);
+  const isOverFiveMinutes =
+    order.status === "WAITING_VERIFICATION" && elapsedWaitMs >= VERIFICATION_WAIT_LIMIT_MS;
+
+  const adminWaUrl = `https://wa.me/${effectiveAdminWa}?text=${encodeURIComponent(
+    isOverFiveMinutes
+      ? `Halo Admin ${brand.brandName}, pesanan saya *${order.orderCode}* a.n. ${order.buyerName} (${formatRupiah(order.totalAmount)}) sudah lebih dari 5 menit menunggu verifikasi pembayaran QRIS. Mohon bantuannya untuk dicek ya, terima kasih!`
+      : `Halo Admin ${brand.brandName}, saya ${order.buyerName} sudah mengunggah bukti pembayaran QRIS untuk pesanan *${order.orderCode}* sebesar ${formatRupiah(order.totalAmount)}. Mohon bantu verifikasi ya, terima kasih!`
+  )}`;
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
@@ -720,19 +760,97 @@ export function OrderDetailClient({
                   </div>
                 )}
 
-                <div className="mt-5 flex flex-wrap items-center gap-3">
-                  {adminWaUrl && (
-                    <a
-                      href={adminWaUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-sm hover:bg-emerald-700"
+                {/* 5-Minute Admin Verification Notice & WhatsApp Escalation */}
+                <div
+                  className={`mt-5 rounded-2xl border p-4 ${
+                    isOverFiveMinutes
+                      ? "border-emerald-300 bg-emerald-50 text-emerald-950"
+                      : "border-amber-200 bg-amber-50/70 text-amber-950"
+                  }`}
+                >
+                  <div className="flex items-start gap-3">
+                    <span
+                      className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+                        isOverFiveMinutes
+                          ? "bg-emerald-600 text-white"
+                          : "bg-amber-200/80 text-amber-900"
+                      }`}
                     >
                       <MessageCircle className="h-4 w-4" />
-                      <span>Konfirmasi Cepat ke WhatsApp Admin</span>
-                      <ExternalLink className="h-3.5 w-3.5 opacity-80" />
-                    </a>
-                  )}
+                    </span>
+                    <div className="text-xs leading-relaxed">
+                      {isOverFiveMinutes ? (
+                        <>
+                          <p className="text-sm font-bold text-emerald-950">
+                            Sudah Lebih dari 5 Menit Belum Terverifikasi?
+                          </p>
+                          <p className="mt-1 text-emerald-900">
+                            Mohon maaf atas keterlambatannya. Silakan langsung chat ke WhatsApp
+                            Admin di{" "}
+                            <a
+                              href={adminWaUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-mono font-bold underline decoration-emerald-600 underline-offset-2"
+                            >
+                              {displayAdminWa}
+                            </a>{" "}
+                            agar pembayaran pesanan{" "}
+                            <strong className="font-mono">{order.orderCode}</strong> segera
+                            diverifikasi.
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-bold text-amber-950">
+                              Estimasi Verifikasi Maks. 5 Menit
+                            </p>
+                            <span className="rounded-md bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-amber-800 shadow-xs">
+                              {formatCountdownMs(remainingWaitMs)}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-amber-900/90">
+                            Jika dalam <strong>5 menit</strong> status masih belum terverifikasi,
+                            silakan chat ke WhatsApp Admin di{" "}
+                            <a
+                              href={adminWaUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-mono font-bold text-zinc-950 underline decoration-amber-500 underline-offset-2"
+                            >
+                              {displayAdminWa}
+                            </a>
+                            .
+                          </p>
+                        </>
+                      )}
+                      <p className="mt-2 flex items-center gap-1.5 text-[11px] text-zinc-600">
+                        <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                        <span>
+                          Data pesanan &amp; bukti bayar Anda sudah tersimpan aman di server walau
+                          tab tertutup atau perangkat dimatikan.
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-5 flex flex-wrap items-center gap-3">
+                  <a
+                    href={adminWaUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-700"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    <span>
+                      {isOverFiveMinutes
+                        ? `Chat WhatsApp Admin (${displayAdminWa}) Sekarang`
+                        : `Chat WhatsApp Admin (${displayAdminWa})`}
+                    </span>
+                    <ExternalLink className="h-3.5 w-3.5 opacity-80" />
+                  </a>
                   <button
                     type="button"
                     disabled={manualRefreshing}

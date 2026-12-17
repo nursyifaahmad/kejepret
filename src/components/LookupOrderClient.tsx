@@ -3,11 +3,23 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Clock, Loader2, ReceiptText, Search } from "lucide-react";
+import { ArrowRight, Clock, ExternalLink, Loader2, MessageCircle, ReceiptText, Search } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import { formatRupiah } from "@/lib/pricing";
 
-export function LookupOrderClient() {
+function formatLocalWa(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.startsWith("62")) return "0" + digits.slice(2);
+  return digits || "085179981104";
+}
+
+export function LookupOrderClient({
+  brandName = "Kejepret",
+  adminWhatsapp = "6285179981104",
+}: {
+  brandName?: string;
+  adminWhatsapp?: string;
+}) {
   const router = useRouter();
   const { recentOrders } = useCart();
 
@@ -135,6 +147,39 @@ export function LookupOrderClient() {
           </div>
         </div>
       )}
+      {/* Help box if buyer forgot Order Code or switched devices */}
+      <div className="mt-8 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+        <div className="flex items-start gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+            <MessageCircle className="h-4 w-4" />
+          </span>
+          <div className="text-xs leading-relaxed text-zinc-600">
+            <p className="text-sm font-bold text-zinc-950">
+              Lupa Kode Pesanan atau Ganti Perangkat?
+            </p>
+            <p className="mt-1">
+              Data pesanan &amp; bukti transfer Anda tetap tersimpan aman di server kami. Hubungi
+              WhatsApp Admin di{" "}
+              <strong className="font-mono text-zinc-950">
+                {formatLocalWa(adminWhatsapp || "6285179981104")}
+              </strong>{" "}
+              dengan menyebutkan nama &amp; nomor WhatsApp yang dipakai saat checkout.
+            </p>
+            <a
+              href={`https://wa.me/${(adminWhatsapp || "6285179981104").replace(/\D/g, "")}?text=${encodeURIComponent(
+                `Halo Admin ${brandName}, saya lupa Kode Pesanan / ingin meminta kembali link pesanan saya.\nNama: \nNo. WA saat checkout: `
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              <span>Chat WhatsApp Admin ({formatLocalWa(adminWhatsapp || "6285179981104")})</span>
+              <ExternalLink className="h-3 w-3 opacity-80" />
+            </a>
+          </div>
+        </div>
+      </div>
     </main>
   );
 }

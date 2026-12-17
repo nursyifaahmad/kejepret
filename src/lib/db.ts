@@ -113,13 +113,15 @@ function initSchema(db: DatabaseSync): void {
   seedDefaultSettings(db);
 }
 
+const DEFAULT_ADMIN_WHATSAPP = "6285179981104";
+
 function seedDefaultSettings(db: DatabaseSync): void {
   const now = new Date().toISOString();
   const initialAdminPassword = process.env.ADMIN_PASSWORD?.trim() || "admin123";
   const defaults: Record<string, string> = {
     brand_name: "Kejepret",
     brand_tagline: "Tebus Momen Terbaikmu dalam Resolusi Penuh",
-    admin_whatsapp: "",
+    admin_whatsapp: DEFAULT_ADMIN_WHATSAPP,
     public_base_url: process.env.PUBLIC_BASE_URL?.trim() || "http://localhost:3000",
     immich_base_url: (
       process.env.IMMICH_BASE_URL?.trim() || "https://foto.ahmadnursyifa.my.id"
@@ -212,7 +214,7 @@ export function getAppSettings(): AppSettings {
     brandName: map.get("brand_name") || "Kejepret",
     brandTagline:
       map.get("brand_tagline") || "Tebus Momen Terbaikmu dalam Resolusi Penuh",
-    adminWhatsapp: map.get("admin_whatsapp") || "",
+    adminWhatsapp: map.get("admin_whatsapp") || DEFAULT_ADMIN_WHATSAPP,
     publicBaseUrl: (
       map.get("public_base_url") ||
       process.env.PUBLIC_BASE_URL ||
