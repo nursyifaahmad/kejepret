@@ -31,6 +31,8 @@ const patchSettingsSchema = z.object({
   qrisUniqueCodeEnabled: z.boolean().optional(),
   defaultPricePerPhoto: z.number().min(0).max(10_000_000).optional(),
   paymentInstructions: z.string().trim().max(600).optional(),
+  cashEnabled: z.boolean().optional(),
+  cashInstructions: z.string().trim().max(600).optional(),
   telegramEnabled: z.boolean().optional(),
   telegramBotToken: z.string().trim().max(200).optional(),
   clearTelegramBotToken: z.boolean().optional(),
@@ -130,6 +132,12 @@ export async function PATCH(req: NextRequest) {
   }
   if (d.paymentInstructions !== undefined) {
     patch.paymentInstructions = d.paymentInstructions;
+  }
+  if (d.cashEnabled !== undefined) {
+    patch.cashEnabled = d.cashEnabled;
+  }
+  if (d.cashInstructions !== undefined) {
+    patch.cashInstructions = d.cashInstructions;
   }
   if (d.telegramEnabled !== undefined) {
     patch.telegramEnabled = d.telegramEnabled;

@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   escapeTelegramHtml,
+  formatCashOrderMessage,
   formatPaymentProofCaption,
   isTelegramInlineUrlAllowed,
+  notifyTelegramCashOrder,
   notifyTelegramPaymentProof,
   parseTelegramChatIds,
 } from "../src/lib/telegram";
@@ -21,6 +23,7 @@ function makeSampleOrder(overrides?: Partial<OrderRecord>): OrderRecord {
     discountAmount: 5000,
     uniqueCode: 143,
     totalAmount: 20143,
+    paymentMethod: "qris",
     status: "WAITING_VERIFICATION",
     paymentProofPath: "proof.jpg",
     paymentSenderName: "Ahmad N",
@@ -110,4 +113,45 @@ test("notifyTelegramPaymentProof sends photo and falls back to sendMessage when 
   assert.equal(calls.length, 4);
   assert.ok(calls.some((c) => c.url.includes("/bot123:ABC/sendPhoto")));
   assert.ok(calls.some((c) => c.url.includes("/bot123:ABC/sendMessage")));
+});
+
+test("formatCashOrderMessage and notifyTelegramCashOrder send Cash validation alerts", async () => {
+  const cashOrder = makeSampleOrder({
+    paymentMethod: "cash",
+    uniqueCode: 0,
+    totalAmount: 20000,
+    paymentProofPath: null,
+  });
+
+  const msg = formatCashOrderMessage({
+    order: cashOrder,
+    brandName: "Kejepret",
+    adminOrderUrl: "http://103.10.10.10:4040/admin/orders?focus=KJP-261217-H8WV",
+  });
+  assert.ok(msg.includes("Cash / Tunai"));
+  assert.ok(msg.includes("Rp 20.000"));
+  assert.ok(msg.includes("KJP-261217-H8WV"));
+
+  const sentPayloads: string[] = [];
+  const mockFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    sentPayloads.push(String(init?.body || ""));
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  }) as typeof fetch;
+
+  const res = await notifyTelegramCashOrder({
+    order: cashOrder,
+    settings: {
+      telegramEnabled: true,
+      telegramBotToken: "123:ABC",
+      telegramChatId: "5929546790",
+      brandName: "Kejepret",
+      publicBaseUrl: "http://103.10.10.10:4040",
+    },
+    fetchImpl: mockFetch,
+  });
+
+  assert.equal(res.sent, 1);
+  assert.equal(res.failed, 0);
+  assert.equal(sentPayloads.length, 1);
+  assert.ok(sentPayloads[0].includes("Validasi Pembayaran Tunai"));
 });

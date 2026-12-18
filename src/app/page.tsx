@@ -61,8 +61,9 @@ export default function HomePage() {
             </h1>
 
             <p className="mt-4 max-w-2xl text-base leading-relaxed text-zinc-300 sm:text-lg">
-              Cari foto Anda di album acara, masukkan pilihan ke keranjang, bayar instan lewat
-              QRIS, dan unduh file asli beresolusi penuh tanpa watermark setelah diverifikasi.
+              Cari foto Anda di album acara, masukkan pilihan ke keranjang, bayar lewat QRIS atau
+              Cash / Tunai, dan unduh file asli beresolusi penuh tanpa watermark setelah
+              diverifikasi.
             </p>
 
             <div className="mt-7 flex flex-wrap items-center gap-3">
@@ -102,9 +103,9 @@ export default function HomePage() {
                 <QrCode className="h-4 w-4" />
               </span>
               <div>
-                <h3 className="text-sm font-semibold text-white">Bayar QRIS & Upload Bukti</h3>
+                <h3 className="text-sm font-semibold text-white">Bayar QRIS atau Cash / Tunai</h3>
                 <p className="mt-0.5 text-xs leading-relaxed text-zinc-400">
-                  Tanpa perlu daftar akun. Scan QRIS, transfer sesuai total, lalu unggah bukti.
+                  Tanpa perlu daftar akun. Bisa scan QRIS atau pilih bayar tunai langsung ke admin.
                 </p>
               </div>
             </div>

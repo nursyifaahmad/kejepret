@@ -523,7 +523,7 @@ export function AlbumGalleryClient({
                 href="/checkout"
                 className="inline-flex items-center gap-2 rounded-full bg-zinc-950 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-zinc-800"
               >
-                <span>Checkout QRIS</span>
+                <span>Lanjut Bayar</span>
               </Link>
             </div>
           </div>

@@ -9,6 +9,7 @@ import {
 } from "@/lib/db";
 import { calculateAlbumPricing } from "@/lib/pricing";
 import { jsonError } from "@/lib/server-helpers";
+import { notifyTelegramCashOrder } from "@/lib/telegram";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,6 +22,7 @@ const createOrderSchema = z.object({
     .min(8, "Nomor WhatsApp tidak valid")
     .max(25),
   buyerNote: z.string().trim().max(300).optional().default(""),
+  paymentMethod: z.enum(["qris", "cash"]).optional().default("qris"),
   items: z
     .array(
       z.object({
@@ -108,6 +110,9 @@ export async function POST(req: NextRequest) {
   }
 
   const settings = getAppSettings();
+  if (parsed.data.paymentMethod === "cash" && !settings.cashEnabled) {
+    return jsonError("Metode pembayaran Cash / Tunai sedang tidak aktif.", 400);
+  }
 
   const order = createOrder({
     buyerName: parsed.data.buyerName,
@@ -116,14 +121,22 @@ export async function POST(req: NextRequest) {
     subtotal,
     discountAmount,
     useUniqueCode: settings.qrisUniqueCodeEnabled,
+    paymentMethod: parsed.data.paymentMethod,
     items: validatedItems,
   });
+
+  if (order.paymentMethod === "cash") {
+    void notifyTelegramCashOrder({ order, settings }).catch((err) => {
+      console.error("[telegram-cash-notify]", err);
+    });
+  }
 
   return NextResponse.json(
     {
       orderCode: order.orderCode,
       accessToken: order.accessToken,
       totalAmount: order.totalAmount,
+      paymentMethod: order.paymentMethod,
       status: order.status,
       redirectUrl: `/order/${order.orderCode}?token=${order.accessToken}`,
     },

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  Banknote,
   CheckCircle2,
   KeyRound,
   Loader2,
@@ -37,6 +38,8 @@ interface SettingsPayload {
   qrisUniqueCodeEnabled: boolean;
   defaultPricePerPhoto: number;
   paymentInstructions: string;
+  cashEnabled: boolean;
+  cashInstructions: string;
   telegramEnabled: boolean;
   hasTelegramBotToken: boolean;
   telegramChatId: string;
@@ -121,6 +124,8 @@ export default function AdminSettingsPage() {
         qrisUniqueCodeEnabled: settings.qrisUniqueCodeEnabled,
         defaultPricePerPhoto: settings.defaultPricePerPhoto,
         paymentInstructions: settings.paymentInstructions,
+        cashEnabled: settings.cashEnabled,
+        cashInstructions: settings.cashInstructions,
         telegramEnabled: settings.telegramEnabled,
         telegramChatId: settings.telegramChatId,
       };
@@ -698,7 +703,46 @@ export default function AdminSettingsPage() {
           </div>
         </section>
 
-        {/* 4. Watermark & Live Preview */}
+        {/* 4b. Pembayaran Cash / Tunai */}
+        <section className="rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm">
+          <div className="mb-4 flex items-center gap-2.5">
+            <Banknote className="h-5 w-5 text-emerald-600" />
+            <h2 className="font-[family-name:var(--font-display)] text-lg font-bold text-zinc-950">
+              Pembayaran Cash / Tunai (Bayar Langsung)
+            </h2>
+          </div>
+
+          <div className="space-y-4">
+            <label className="flex cursor-pointer items-center gap-2.5 rounded-2xl border border-zinc-200 bg-zinc-50 p-3.5 text-xs">
+              <input
+                type="checkbox"
+                checked={settings.cashEnabled}
+                onChange={(e) => setSettings({ ...settings, cashEnabled: e.target.checked })}
+                className="h-4 w-4 rounded accent-zinc-950"
+              />
+              <span>
+                <strong>Aktifkan Metode Pembayaran Cash / Tunai</strong> — konsumen dapat memilih
+                bayar tunai langsung di lokasi acara, lalu admin memvalidasi dari panel Pesanan
+                (tanpa kode unik 3 digit).
+              </span>
+            </label>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-zinc-700">
+                Instruksi / Lokasi Pembayaran Tunai untuk Konsumen
+              </label>
+              <textarea
+                rows={2}
+                value={settings.cashInstructions}
+                onChange={(e) => setSettings({ ...settings, cashInstructions: e.target.value })}
+                placeholder="Contoh: Temui fotografer/booth di dekat panggung utama untuk membayar tunai..."
+                className="w-full rounded-xl border border-zinc-300 px-3.5 py-2 text-xs focus:border-zinc-950 focus:outline-none"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* 5. Watermark & Live Preview */}
         <section className="rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm">
           <div className="mb-4 flex items-center gap-2.5">
             <Shield className="h-5 w-5 text-amber-600" />

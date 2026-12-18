@@ -227,6 +227,105 @@ export function formatPaymentProofCaption(params: {
   return `${full.slice(0, 1016)}...`;
 }
 
+export function formatCashOrderMessage(params: {
+  order: OrderRecord;
+  brandName: string;
+  adminOrderUrl?: string | null;
+}): string {
+  const { order, brandName, adminOrderUrl } = params;
+  const albumTitles = Array.from(
+    new Set(order.items.map((i) => i.albumTitle?.trim()).filter(Boolean) as string[])
+  );
+  const albumSummary =
+    albumTitles.length > 0
+      ? ` (${albumTitles.slice(0, 2).join(", ")}${albumTitles.length > 2 ? ", dll." : ""})`
+      : "";
+
+  const lines: string[] = [
+    `💵 <b>Permintaan Pembayaran Cash / Tunai — ${escapeTelegramHtml(brandName)}</b>`,
+    "",
+    `• <b>Kode Pesanan:</b> <code>${escapeTelegramHtml(order.orderCode)}</code>`,
+    `• <b>Pemesan:</b> ${escapeTelegramHtml(order.buyerName)}`,
+    `• <b>WhatsApp:</b> +${escapeTelegramHtml(order.buyerWhatsapp)}`,
+    `• <b>Pesanan:</b> ${order.items.length} foto${escapeTelegramHtml(albumSummary)}`,
+    `• <b>Total Tunai:</b> <b>${escapeTelegramHtml(formatRupiah(order.totalAmount))}</b>`,
+    "",
+    "Segera terima pembayaran tunai secara langsung lalu klik validasi agar foto HD tanpa watermark terbuka untuk konsumen.",
+  ];
+
+  if (adminOrderUrl) {
+    lines.push("");
+    lines.push(`🔗 Panel Validasi: ${escapeTelegramHtml(adminOrderUrl)}`);
+  }
+
+  return lines.join("\n");
+}
+
+export async function notifyTelegramCashOrder(params: {
+  order: OrderRecord;
+  settings: Pick<
+    AppSettings,
+    "telegramEnabled" | "telegramBotToken" | "telegramChatId" | "brandName" | "publicBaseUrl"
+  >;
+  fetchImpl?: typeof fetch;
+}): Promise<{ sent: number; failed: number }> {
+  const { order, settings, fetchImpl } = params;
+  if (!settings.telegramEnabled) return { sent: 0, failed: 0 };
+
+  const token = settings.telegramBotToken?.trim();
+  const chatIds = parseTelegramChatIds(settings.telegramChatId || "");
+  if (!token || chatIds.length === 0) return { sent: 0, failed: 0 };
+
+  const baseUrl = settings.publicBaseUrl?.trim().replace(/\/+$/, "") || "";
+  const adminOrderUrl = baseUrl
+    ? `${baseUrl}/admin/orders?focus=${encodeURIComponent(order.orderCode)}`
+    : null;
+
+  const text = formatCashOrderMessage({
+    order,
+    brandName: settings.brandName || "Kejepret",
+    adminOrderUrl,
+  });
+
+  const replyMarkup =
+    adminOrderUrl && isTelegramInlineUrlAllowed(adminOrderUrl)
+      ? {
+          inline_keyboard: [[{ text: "💵 Validasi Pembayaran Tunai", url: adminOrderUrl }]],
+        }
+      : undefined;
+
+  let sent = 0;
+  let failed = 0;
+
+  await Promise.all(
+    chatIds.map(async (chatId) => {
+      try {
+        const msgBody: Record<string, unknown> = {
+          chat_id: chatId,
+          text,
+          parse_mode: "HTML",
+          disable_web_page_preview: true,
+        };
+        if (replyMarkup) msgBody.reply_markup = replyMarkup;
+
+        const res = await callTelegramJson(token, "sendMessage", msgBody, fetchImpl);
+        if (res.ok) {
+          sent += 1;
+        } else {
+          const errText = await res.text().catch(() => "");
+          console.error("[telegram:cashOrder]", chatId, res.status, errText);
+          failed += 1;
+        }
+      } catch (err) {
+        console.error("[telegram:cashOrder]", chatId, err);
+        failed += 1;
+      }
+    })
+  );
+
+  return { sent, failed };
+}
+
 async function callTelegramJson(
   token: string,
   methodName: string,

@@ -13,6 +13,7 @@ import type {
   OrderItemRecord,
   OrderRecord,
   OrderStatus,
+  PaymentMethod,
   PublicBrandSettings,
   QrisMode,
   WatermarkPattern,
@@ -79,6 +80,7 @@ function initSchema(db: DatabaseSync): void {
       discount_amount INTEGER NOT NULL DEFAULT 0,
       unique_code INTEGER NOT NULL DEFAULT 0,
       total_amount INTEGER NOT NULL,
+      payment_method TEXT NOT NULL DEFAULT 'qris',
       status TEXT NOT NULL DEFAULT 'PENDING_PAYMENT',
       payment_proof_path TEXT,
       payment_sender_name TEXT,
@@ -109,6 +111,12 @@ function initSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_orders_code ON orders(order_code);
     CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
   `);
+
+  // Safe additive migration for existing SQLite databases created before payment_method existed
+  const orderCols = db.prepare("PRAGMA table_info(orders)").all() as Array<{ name: string }>;
+  if (!orderCols.some((c) => c.name === "payment_method")) {
+    db.exec(`ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'qris'`);
+  }
 
   seedDefaultSettings(db);
 }
@@ -141,6 +149,9 @@ function seedDefaultSettings(db: DatabaseSync): void {
     default_price_per_photo: "5000",
     payment_instructions:
       "Scan QRIS di atas melalui aplikasi m-Banking atau e-Wallet (GoPay, OVO, DANA, ShopeePay, SeaBank, BCA, BRI, Mandiri), pastikan nominal sesuai, lalu upload screenshot bukti transfer di bawah.",
+    cash_enabled: "true",
+    cash_instructions:
+      "Segera lakukan pembayaran cash/tunai secara langsung kepada admin/fotografer dan tunjukkan Kode Pesanan di atas agar bisa mengunduh foto dalam resolusi tinggi tanpa watermark.",
     telegram_enabled:
       process.env.TELEGRAM_BOT_TOKEN?.trim() && process.env.TELEGRAM_CHAT_ID?.trim()
         ? "true"
@@ -249,6 +260,10 @@ export function getAppSettings(): AppSettings {
     paymentInstructions:
       map.get("payment_instructions") ||
       "Scan QRIS di atas, bayar sesuai nominal, lalu upload bukti transfer.",
+    cashEnabled: map.get("cash_enabled") !== "false",
+    cashInstructions:
+      map.get("cash_instructions") ||
+      "Segera lakukan pembayaran cash/tunai secara langsung kepada admin/fotografer dan tunjukkan Kode Pesanan di atas agar bisa mengunduh foto dalam resolusi tinggi tanpa watermark.",
     telegramEnabled: map.get("telegram_enabled") === "true",
     telegramBotToken: map.get("telegram_bot_token") || "",
     telegramChatId: map.get("telegram_chat_id") || "",
@@ -267,6 +282,8 @@ export function getPublicBrandSettings(): PublicBrandSettings {
     qrisConfigured: Boolean(s.qrisImagePath || s.qrisRawPayload),
     qrisUniqueCodeEnabled: s.qrisUniqueCodeEnabled,
     paymentInstructions: s.paymentInstructions,
+    cashEnabled: s.cashEnabled,
+    cashInstructions: s.cashInstructions,
   };
 }
 
@@ -292,6 +309,8 @@ export function updateAppSettings(patch: Partial<AppSettings>): AppSettings {
     ["qrisUniqueCodeEnabled", "qris_unique_code_enabled", (v) => (v ? "true" : "false")],
     ["defaultPricePerPhoto", "default_price_per_photo", (v) => String(Math.max(0, Math.round(Number(v) || 5000)))],
     ["paymentInstructions", "payment_instructions", (v) => String(v).trim()],
+    ["cashEnabled", "cash_enabled", (v) => (v ? "true" : "false")],
+    ["cashInstructions", "cash_instructions", (v) => String(v).trim()],
     ["telegramEnabled", "telegram_enabled", (v) => (v ? "true" : "false")],
     ["telegramBotToken", "telegram_bot_token", (v) => String(v).trim()],
     ["telegramChatId", "telegram_chat_id", (v) => String(v).trim()],
@@ -736,6 +755,7 @@ interface OrderRow {
   discount_amount: number;
   unique_code: number;
   total_amount: number;
+  payment_method: string | null;
   status: string;
   payment_proof_path: string | null;
   payment_sender_name: string | null;
@@ -795,6 +815,7 @@ function mapOrderRow(row: OrderRow): OrderRecord {
     discountAmount: row.discount_amount,
     uniqueCode: row.unique_code,
     totalAmount: row.total_amount,
+    paymentMethod: row.payment_method === "cash" ? "cash" : "qris",
     status: row.status as OrderStatus,
     paymentProofPath: row.payment_proof_path,
     paymentSenderName: row.payment_sender_name,
@@ -833,6 +854,7 @@ export function createOrder(input: {
   subtotal: number;
   discountAmount: number;
   useUniqueCode: boolean;
+  paymentMethod?: PaymentMethod;
   items: Array<{
     albumId: string;
     immichAssetId: string;
@@ -845,6 +867,7 @@ export function createOrder(input: {
   const now = new Date().toISOString();
   const accessToken = generateAccessToken();
   const normalizedWa = normalizeWhatsApp(input.buyerWhatsapp);
+  const paymentMethod: PaymentMethod = input.paymentMethod === "cash" ? "cash" : "qris";
 
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -858,16 +881,22 @@ export function createOrder(input: {
     }
 
     const baseNet = Math.max(0, Math.round(input.subtotal - input.discountAmount));
+    // Cash payments stay round rupiah without 3-digit unique transfer code
     const uniqueCode =
-      input.useUniqueCode && baseNet > 0 ? pickUniquePaymentCode(db, baseNet) : 0;
+      paymentMethod === "qris" && input.useUniqueCode && baseNet > 0
+        ? pickUniquePaymentCode(db, baseNet)
+        : 0;
     const totalAmount = baseNet + uniqueCode;
+    const initialStatus: OrderStatus =
+      paymentMethod === "cash" ? "WAITING_VERIFICATION" : "PENDING_PAYMENT";
+    const initialUploadedAt = paymentMethod === "cash" ? now : null;
 
     db.prepare(
       `INSERT INTO orders (
         id, order_code, access_token, buyer_name, buyer_whatsapp, buyer_note,
-        subtotal, discount_amount, unique_code, total_amount, status,
-        created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_PAYMENT', ?, ?)`
+        subtotal, discount_amount, unique_code, total_amount, payment_method, status,
+        payment_uploaded_at, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       orderCode,
@@ -879,6 +908,9 @@ export function createOrder(input: {
       Math.round(input.discountAmount),
       uniqueCode,
       totalAmount,
+      paymentMethod,
+      initialStatus,
+      initialUploadedAt,
       now,
       now
     );

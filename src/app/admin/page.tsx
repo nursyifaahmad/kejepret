@@ -189,7 +189,7 @@ export default function AdminDashboardPage() {
                   Antrean Verifikasi Pembayaran
                 </h2>
                 <p className="text-xs text-zinc-500">
-                  Pesanan yang sudah mengunggah bukti transfer QRIS.
+                  Pesanan QRIS yang sudah unggah bukti &amp; permintaan pembayaran Cash / Tunai.
                 </p>
               </div>
               <Link
@@ -213,9 +213,18 @@ export default function AdminDashboardPage() {
                     className="flex flex-col justify-between gap-3 py-3.5 sm:flex-row sm:items-center"
                   >
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="rounded bg-zinc-950 px-2 py-0.5 font-mono text-xs font-bold text-amber-400">
                           {order.orderCode}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            order.paymentMethod === "cash"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-zinc-100 text-zinc-700"
+                          }`}
+                        >
+                          {order.paymentMethod === "cash" ? "Tunai" : "QRIS"}
                         </span>
                         <span className="text-sm font-bold text-zinc-900">
                           {order.buyerName}
@@ -227,6 +236,7 @@ export default function AdminDashboardPage() {
                         <strong className="font-mono text-zinc-900">
                           {formatRupiah(order.totalAmount)}
                         </strong>
+                        {order.paymentMethod === "cash" && " • Bayar Tunai Langsung"}
                         {order.paymentSenderName && ` • Pengirim: ${order.paymentSenderName}`}
                         {order.paymentMethodNote && ` (${order.paymentMethodNote})`}
                       </p>
@@ -235,7 +245,11 @@ export default function AdminDashboardPage() {
                       href={`/admin/orders?focus=${order.orderCode}`}
                       className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-zinc-950 hover:bg-amber-300"
                     >
-                      <span>Periksa Bukti & Verifikasi</span>
+                      <span>
+                        {order.paymentMethod === "cash"
+                          ? "Validasi Pembayaran Tunai"
+                          : "Periksa Bukti & Verifikasi"}
+                      </span>
                       <ArrowRight className="h-3.5 w-3.5" />
                     </Link>
                   </div>

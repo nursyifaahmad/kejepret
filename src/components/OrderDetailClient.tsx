@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   AlertTriangle,
   Archive,
+  Banknote,
   Check,
   CheckCircle2,
   Clock,
@@ -23,7 +24,7 @@ import {
 } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import { formatRupiah } from "@/lib/pricing";
-import type { OrderItemRecord, OrderStatus } from "@/lib/types";
+import type { OrderItemRecord, OrderStatus, PaymentMethod } from "@/lib/types";
 
 interface OrderApiData {
   order: {
@@ -36,6 +37,7 @@ interface OrderApiData {
     discountAmount: number;
     uniqueCode: number;
     totalAmount: number;
+    paymentMethod: PaymentMethod;
     status: OrderStatus;
     unlocked: boolean;
     hasProof: boolean;
@@ -56,17 +58,27 @@ interface OrderApiData {
     qrisMerchantName: string;
     qrisConfigured: boolean;
     paymentInstructions: string;
+    cashInstructions: string;
   };
 }
 
-const STEPS = [
+const QRIS_STEPS = [
   { key: "pay", label: "Bayar QRIS" },
   { key: "upload", label: "Upload Bukti" },
   { key: "verify", label: "Verifikasi Admin" },
   { key: "done", label: "Download Foto HD" },
 ];
 
-function getActiveStepIndex(status: OrderStatus): number {
+const CASH_STEPS = [
+  { key: "request", label: "Permintaan Tunai" },
+  { key: "pay_verify", label: "Bayar Langsung & Validasi" },
+  { key: "done", label: "Download Foto HD" },
+];
+
+function getActiveStepIndex(status: OrderStatus, paymentMethod: PaymentMethod): number {
+  if (paymentMethod === "cash") {
+    return status === "VERIFIED" ? 2 : 1;
+  }
   switch (status) {
     case "PENDING_PAYMENT":
     case "REJECTED":
@@ -106,7 +118,10 @@ function formatClockTime(date = new Date()): string {
   });
 }
 
-function buildRefreshFeedback(status: OrderStatus): {
+function buildRefreshFeedback(
+  status: OrderStatus,
+  paymentMethod: PaymentMethod
+): {
   message: string;
   tone: "info" | "success" | "warning";
 } {
@@ -119,12 +134,18 @@ function buildRefreshFeedback(status: OrderStatus): {
       };
     case "WAITING_VERIFICATION":
       return {
-        message: `Diperbarui pukul ${time} — Status masih menunggu verifikasi admin.`,
+        message:
+          paymentMethod === "cash"
+            ? `Diperbarui pukul ${time} — Menunggu pembayaran tunai & validasi admin.`
+            : `Diperbarui pukul ${time} — Status masih menunggu verifikasi admin.`,
         tone: "info",
       };
     case "REJECTED":
       return {
-        message: `Diperbarui pukul ${time} — Bukti pembayaran ditolak, silakan upload ulang.`,
+        message:
+          paymentMethod === "cash"
+            ? `Diperbarui pukul ${time} — Permintaan pembayaran tunai ditolak admin.`
+            : `Diperbarui pukul ${time} — Bukti pembayaran ditolak, silakan upload ulang.`,
         tone: "warning",
       };
     default:
@@ -230,7 +251,7 @@ export function OrderDetailClient({
           });
         }
         if (manual) {
-          setRefreshFeedback(buildRefreshFeedback(json.order.status));
+          setRefreshFeedback(buildRefreshFeedback(json.order.status, json.order.paymentMethod));
           feedbackTimerRef.current = setTimeout(() => {
             if (mountedRef.current) setRefreshFeedback(null);
           }, 5000);
@@ -375,7 +396,9 @@ export function OrderDetailClient({
   }
 
   const { order, brand } = data;
-  const activeStep = getActiveStepIndex(order.status);
+  const isCash = order.paymentMethod === "cash";
+  const steps = isCash ? CASH_STEPS : QRIS_STEPS;
+  const activeStep = getActiveStepIndex(order.status, order.paymentMethod);
   const qrisImgUrl = `/api/orders/${encodeURIComponent(order.orderCode)}/qris?token=${encodeURIComponent(token)}`;
   const proofImgUrl = `/api/orders/${encodeURIComponent(order.orderCode)}/proof?token=${encodeURIComponent(token)}&t=${encodeURIComponent(order.paymentUploadedAt || "1")}`;
   const zipUrl = `/api/orders/${encodeURIComponent(order.orderCode)}/download-zip?token=${encodeURIComponent(token)}`;
@@ -393,7 +416,9 @@ export function OrderDetailClient({
     order.status === "WAITING_VERIFICATION" && elapsedWaitMs >= VERIFICATION_WAIT_LIMIT_MS;
 
   const adminWaUrl = `https://wa.me/${effectiveAdminWa}?text=${encodeURIComponent(
-    isOverFiveMinutes
+    isCash
+      ? `Halo Admin ${brand.brandName}, saya ${order.buyerName} memilih pembayaran Cash / Tunai untuk pesanan *${order.orderCode}* sebesar ${formatRupiah(order.totalAmount)} (${order.items.length} foto). Saya ingin melakukan pembayaran tunai secara langsung agar bisa segera divalidasi, terima kasih!`
+      : isOverFiveMinutes
       ? `Halo Admin ${brand.brandName}, pesanan saya *${order.orderCode}* a.n. ${order.buyerName} (${formatRupiah(order.totalAmount)}) sudah lebih dari 5 menit menunggu verifikasi pembayaran QRIS. Mohon bantuannya untuk dicek ya, terima kasih!`
       : `Halo Admin ${brand.brandName}, saya ${order.buyerName} sudah mengunggah bukti pembayaran QRIS untuk pesanan *${order.orderCode}* sebesar ${formatRupiah(order.totalAmount)}. Mohon bantu verifikasi ya, terima kasih!`
   )}`;
@@ -407,6 +432,16 @@ export function OrderDetailClient({
             <span className="rounded-lg bg-zinc-950 px-3 py-1 font-mono text-sm font-bold text-amber-400">
               {order.orderCode}
             </span>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                isCash
+                  ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200"
+                  : "bg-zinc-100 text-zinc-700"
+              }`}
+            >
+              {isCash ? <Banknote className="h-3.5 w-3.5" /> : null}
+              {isCash ? "Cash / Tunai" : "QRIS"}
+            </span>
             {order.status === "VERIFIED" && (
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
                 <CheckCircle2 className="h-3.5 w-3.5" />
@@ -416,7 +451,7 @@ export function OrderDetailClient({
             {order.status === "WAITING_VERIFICATION" && (
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">
                 <Clock className="h-3.5 w-3.5" />
-                Menunggu Verifikasi Admin
+                {isCash ? "Menunggu Pembayaran & Validasi Tunai" : "Menunggu Verifikasi Admin"}
               </span>
             )}
             {order.status === "PENDING_PAYMENT" && (
@@ -427,7 +462,7 @@ export function OrderDetailClient({
             {order.status === "REJECTED" && (
               <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-3 py-1 text-xs font-bold text-red-700">
                 <AlertTriangle className="h-3.5 w-3.5" />
-                Bukti Perlu Diupload Ulang
+                {isCash ? "Validasi Tunai Ditolak" : "Bukti Perlu Diupload Ulang"}
               </span>
             )}
           </div>
@@ -512,9 +547,13 @@ export function OrderDetailClient({
         </div>
       )}
 
-      {/* 4-Step Progress Bar */}
-      <div className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {STEPS.map((step, idx) => {
+      {/* Progress Stepper (3 steps for Cash, 4 steps for QRIS) */}
+      <div
+        className={`mt-6 grid gap-2 ${
+          isCash ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2 sm:grid-cols-4"
+        }`}
+      >
+        {steps.map((step, idx) => {
           const done = idx < activeStep || order.status === "VERIFIED";
           const current = idx === activeStep && order.status !== "VERIFIED";
           return (
@@ -618,8 +657,178 @@ export function OrderDetailClient({
             })}
           </div>
         </section>
+      ) : isCash ? (
+        /* CASH / TUNAI PAYMENT & ADMIN VALIDATION FLOW */
+        <section className="mt-8 grid gap-8 lg:grid-cols-12">
+          {/* Left: Cash Summary & Order Code Card to Show Directly to Photographer/Admin */}
+          <div className="space-y-5 lg:col-span-5">
+            <div className="rounded-3xl border border-emerald-200 bg-white p-6 shadow-sm">
+              <div className="flex items-center justify-between">
+                <h2 className="font-[family-name:var(--font-display)] text-lg font-bold text-zinc-950">
+                  Pembayaran Cash / Tunai
+                </h2>
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-900">
+                  <Banknote className="h-3.5 w-3.5" />
+                  Bayar Langsung
+                </span>
+              </div>
+
+              {/* Big Order Code Card to show in person */}
+              <div className="mt-4 rounded-2xl bg-zinc-950 p-5 text-center text-white">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-400">
+                  Tunjukkan Kode Pesanan Ini ke Admin
+                </p>
+                <p className="mt-1.5 font-mono text-2xl font-extrabold tracking-wider text-amber-400">
+                  {order.orderCode}
+                </p>
+                <p className="mt-1 text-xs text-zinc-300">a.n. {order.buyerName}</p>
+              </div>
+
+              {/* Exact Cash Nominal */}
+              <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+                  Total Pembayaran Tunai
+                </p>
+                <p className="mt-1 font-mono text-3xl font-extrabold text-zinc-950">
+                  {formatRupiah(order.totalAmount)}
+                </p>
+                <div className="mt-2 space-y-0.5 border-t border-amber-200/70 pt-2 text-[11px] text-amber-900/80">
+                  <div className="flex justify-between">
+                    <span>Subtotal ({order.items.length} foto)</span>
+                    <span className="font-mono">{formatRupiah(order.subtotal)}</span>
+                  </div>
+                  {order.discountAmount > 0 && (
+                    <div className="flex justify-between font-semibold text-emerald-700">
+                      <span>Diskon Paket Bundle</span>
+                      <span className="font-mono">-{formatRupiah(order.discountAmount)}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <p className="mt-4 flex items-start gap-2 text-xs leading-relaxed text-zinc-600">
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <span>
+                  Data pesanan Anda sudah tersimpan aman di server walau tab tertutup atau perangkat
+                  dimatikan.
+                </span>
+              </p>
+            </div>
+          </div>
+
+          {/* Right: Direct Cash Payment Instruction & Status */}
+          <div className="space-y-6 lg:col-span-7">
+            {order.status === "REJECTED" && (
+              <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-red-900">
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+                <div>
+                  <p className="text-sm font-bold">Validasi Pembayaran Tunai Belum Disetujui</p>
+                  <p className="mt-1 text-xs leading-relaxed">
+                    Alasan: <strong>{order.rejectedReason}</strong>. Silakan hubungi admin untuk
+                    menyelesaikan pembayaran tunai Anda.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <div className="rounded-3xl border border-amber-200 bg-white p-6 shadow-sm sm:p-7">
+              <div className="flex items-start gap-3.5">
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700">
+                  <Banknote className="h-6 w-6" />
+                </span>
+                <div>
+                  <h2 className="font-[family-name:var(--font-display)] text-xl font-bold text-zinc-950">
+                    Permintaan Validasi Tunai Terkirim!
+                  </h2>
+                  <p className="mt-1.5 text-sm leading-relaxed text-zinc-700">
+                    <strong>
+                      Segera lakukan pembayaran cash/tunai secara langsung agar bisa mengunduh foto
+                      dalam resolusi tinggi tanpa watermark.
+                    </strong>
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-xs leading-relaxed text-amber-950">
+                <p>{brand.cashInstructions}</p>
+                <p className="mt-2 text-amber-900/90">
+                  Begitu admin menerima pembayaran tunai dan menekan tombol validasi, halaman ini
+                  akan <strong>otomatis berubah menjadi foto asli resolusi tinggi tanpa watermark</strong>{" "}
+                  siap unduh.
+                </p>
+              </div>
+
+              <div className="mt-5 flex flex-wrap items-center gap-3">
+                <a
+                  href={adminWaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-700"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  <span>Hubungi Admin via WhatsApp ({displayAdminWa})</span>
+                  <ExternalLink className="h-3.5 w-3.5 opacity-80" />
+                </a>
+
+                <button
+                  type="button"
+                  disabled={manualRefreshing}
+                  onClick={() => fetchOrder({ silent: true, manual: true })}
+                  className={`inline-flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition-colors ${
+                    manualRefreshing
+                      ? "cursor-wait border-amber-300 bg-amber-50 text-amber-900"
+                      : "border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50"
+                  }`}
+                >
+                  <RefreshCw
+                    className={`h-4 w-4 ${manualRefreshing || refreshing ? "animate-spin" : ""}`}
+                  />
+                  <span>{manualRefreshing ? "Memperbarui status..." : "Perbarui Status"}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Selected Photos (Locked Watermarked Preview) */}
+            <div className="rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="font-[family-name:var(--font-display)] text-base font-bold text-zinc-950">
+                    Foto yang Ditebus ({order.items.length})
+                  </h3>
+                  <p className="text-xs text-zinc-500">
+                    Watermark otomatis menghilang setelah pembayaran tunai divalidasi admin.
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-3 py-1 text-xs font-semibold text-zinc-600">
+                  <Lock className="h-3 w-3" />
+                  Terkunci
+                </span>
+              </div>
+
+              <div className="mt-4 grid grid-cols-3 gap-2.5 sm:grid-cols-4">
+                {order.items.map((item) => (
+                  <div
+                    key={item.id}
+                    className="relative aspect-square overflow-hidden rounded-xl border border-zinc-200 bg-zinc-200"
+                    onContextMenu={(e) => e.preventDefault()}
+                  >
+                    <img
+                      src={`/api/media/watermarked/${item.albumId}/${item.immichAssetId}?v=grid&wv=${brand.watermarkVersion}`}
+                      alt={`#${item.photoNumber}`}
+                      draggable={false}
+                      className="no-select-media h-full w-full object-cover"
+                    />
+                    <span className="absolute bottom-1 left-1 rounded bg-zinc-950/75 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                      #{String(item.photoNumber).padStart(3, "0")}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
       ) : (
-        /* PAYMENT & PROOF UPLOAD FLOW */
+        /* QRIS PAYMENT & PROOF UPLOAD FLOW */
         <section className="mt-8 grid gap-8 lg:grid-cols-12">
           {/* Left: QRIS Card & Exact Amount */}
           <div className="space-y-5 lg:col-span-5">

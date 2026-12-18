@@ -6,7 +6,10 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
+  Banknote,
+  Check,
   Loader2,
+  QrCode,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
@@ -14,8 +17,15 @@ import {
 } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import { formatRupiah } from "@/lib/pricing";
+import type { PaymentMethod } from "@/lib/types";
 
-export function CheckoutClient({ uniqueCodeEnabled }: { uniqueCodeEnabled: boolean }) {
+export function CheckoutClient({
+  uniqueCodeEnabled,
+  cashEnabled = true,
+}: {
+  uniqueCodeEnabled: boolean;
+  cashEnabled?: boolean;
+}) {
   const router = useRouter();
   const {
     hydrated,
@@ -30,6 +40,7 @@ export function CheckoutClient({ uniqueCodeEnabled }: { uniqueCodeEnabled: boole
     saveRecentOrder,
   } = useCart();
 
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("qris");
   const [buyerName, setBuyerName] = useState("");
   const [buyerWhatsapp, setBuyerWhatsapp] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -47,6 +58,7 @@ export function CheckoutClient({ uniqueCodeEnabled }: { uniqueCodeEnabled: boole
         body: JSON.stringify({
           buyerName,
           buyerWhatsapp,
+          paymentMethod: cashEnabled ? paymentMethod : "qris",
           items: items.map((i) => ({
             albumId: i.albumId,
             immichAssetId: i.immichAssetId,
@@ -125,18 +137,98 @@ export function CheckoutClient({ uniqueCodeEnabled }: { uniqueCodeEnabled: boole
       </Link>
 
       <h1 className="mt-3 font-[family-name:var(--font-display)] text-2xl font-bold tracking-tight text-zinc-950 sm:text-3xl">
-        Checkout & Pembayaran QRIS
+        Checkout &amp; Pilih Metode Pembayaran
       </h1>
       <p className="mt-1 text-sm text-zinc-600">
-        Tanpa perlu daftar akun. Cukup isi nama dan WhatsApp untuk menerima link unduhan foto asli.
+        Tanpa perlu daftar akun. Pilih pembayaran QRIS atau Cash / Tunai lalu isi nama dan WhatsApp
+        Anda.
       </p>
 
       <div className="mt-8 grid gap-8 lg:grid-cols-12">
         {/* Buyer Form */}
         <form onSubmit={handleSubmit} className="space-y-6 lg:col-span-7">
+          {cashEnabled && (
+            <div className="rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-7">
+              <h2 className="font-[family-name:var(--font-display)] text-lg font-bold text-zinc-950">
+                1. Pilih Metode Pembayaran
+              </h2>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod("qris")}
+                  className={`relative flex items-start gap-3 rounded-2xl border p-4 text-left transition-all ${
+                    paymentMethod === "qris"
+                      ? "border-zinc-950 bg-zinc-950 text-white shadow-md"
+                      : "border-zinc-200 bg-zinc-50/70 text-zinc-900 hover:border-zinc-400"
+                  }`}
+                >
+                  <span
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                      paymentMethod === "qris"
+                        ? "bg-amber-400 text-zinc-950"
+                        : "bg-white text-zinc-700 shadow-xs"
+                    }`}
+                  >
+                    <QrCode className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0 flex-1 pr-5">
+                    <p className="text-sm font-bold">QRIS</p>
+                    <p
+                      className={`mt-0.5 text-xs leading-relaxed ${
+                        paymentMethod === "qris" ? "text-zinc-300" : "text-zinc-500"
+                      }`}
+                    >
+                      Scan pakai GoPay, DANA, OVO, ShopeePay, atau m-Banking.
+                    </p>
+                  </div>
+                  {paymentMethod === "qris" && (
+                    <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-amber-400 text-zinc-950">
+                      <Check className="h-3.5 w-3.5 stroke-[3]" />
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod("cash")}
+                  className={`relative flex items-start gap-3 rounded-2xl border p-4 text-left transition-all ${
+                    paymentMethod === "cash"
+                      ? "border-zinc-950 bg-zinc-950 text-white shadow-md"
+                      : "border-zinc-200 bg-zinc-50/70 text-zinc-900 hover:border-zinc-400"
+                  }`}
+                >
+                  <span
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                      paymentMethod === "cash"
+                        ? "bg-emerald-400 text-zinc-950"
+                        : "bg-white text-emerald-700 shadow-xs"
+                    }`}
+                  >
+                    <Banknote className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0 flex-1 pr-5">
+                    <p className="text-sm font-bold">Cash / Tunai</p>
+                    <p
+                      className={`mt-0.5 text-xs leading-relaxed ${
+                        paymentMethod === "cash" ? "text-zinc-300" : "text-zinc-500"
+                      }`}
+                    >
+                      Bayar tunai langsung ke fotografer/admin, lalu admin validasi.
+                    </p>
+                  </div>
+                  {paymentMethod === "cash" && (
+                    <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-400 text-zinc-950">
+                      <Check className="h-3.5 w-3.5 stroke-[3]" />
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-7">
             <h2 className="font-[family-name:var(--font-display)] text-lg font-bold text-zinc-950">
-              Data Pemesan
+              {cashEnabled ? "2. Data Pemesan" : "Data Pemesan"}
             </h2>
             <p className="mt-1 text-xs text-zinc-500">
               Nomor WhatsApp juga digunakan sebagai verifikasi keamanan jika Anda membuka kembali
@@ -180,13 +272,33 @@ export function CheckoutClient({ uniqueCodeEnabled }: { uniqueCodeEnabled: boole
               </div>
             </div>
 
-            <div className="mt-6 flex items-start gap-2.5 rounded-2xl bg-zinc-50 p-4 text-xs text-zinc-600">
-              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-              <p>
-                Setelah klik tombol di bawah, kode QRIS akan langsung muncul. Setelah Anda upload
-                bukti transfer dan admin memverifikasi, seluruh foto terpilih otomatis terbuka dalam
-                <strong> kualitas asli tanpa watermark</strong>.
-              </p>
+            <div
+              className={`mt-6 flex items-start gap-2.5 rounded-2xl p-4 text-xs ${
+                paymentMethod === "cash" && cashEnabled
+                  ? "border border-emerald-200 bg-emerald-50 text-emerald-950"
+                  : "bg-zinc-50 text-zinc-600"
+              }`}
+            >
+              {paymentMethod === "cash" && cashEnabled ? (
+                <>
+                  <Banknote className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                  <p>
+                    Setelah mengirim data ini,{" "}
+                    <strong>segera lakukan pembayaran cash/tunai secara langsung</strong> kepada
+                    admin/fotografer agar pesanan divalidasi dan seluruh foto terpilih dapat diunduh
+                    dalam <strong>resolusi tinggi tanpa watermark</strong>.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                  <p>
+                    Setelah klik tombol di bawah, kode QRIS akan langsung muncul. Setelah Anda
+                    upload bukti transfer dan admin memverifikasi, seluruh foto terpilih otomatis
+                    terbuka dalam <strong>kualitas asli tanpa watermark</strong>.
+                  </p>
+                </>
+              )}
             </div>
 
             <button
@@ -197,11 +309,19 @@ export function CheckoutClient({ uniqueCodeEnabled }: { uniqueCodeEnabled: boole
               {submitting ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Membuat Pesanan...</span>
+                  <span>
+                    {paymentMethod === "cash" && cashEnabled
+                      ? "Mengirim Permintaan Validasi..."
+                      : "Membuat Pesanan..."}
+                  </span>
                 </>
               ) : (
                 <>
-                  <span>Buat Pesanan & Tampilkan QRIS</span>
+                  <span>
+                    {paymentMethod === "cash" && cashEnabled
+                      ? "Kirim Permintaan Validasi (Cash / Tunai)"
+                      : "Buat Pesanan & Tampilkan QRIS"}
+                  </span>
                   <ArrowRight className="h-4 w-4 text-amber-400" />
                 </>
               )}
@@ -290,14 +410,14 @@ export function CheckoutClient({ uniqueCodeEnabled }: { uniqueCodeEnabled: boole
                   <span className="font-mono">-{formatRupiah(totalDiscount)}</span>
                 </div>
               )}
-              {uniqueCodeEnabled && (
+              {uniqueCodeEnabled && paymentMethod === "qris" && (
                 <div className="flex justify-between text-xs text-zinc-500">
                   <span>Kode Unik Verifikasi</span>
                   <span className="font-mono">+Rp 101–999</span>
                 </div>
               )}
               <div className="flex justify-between border-t border-zinc-100 pt-3 text-base font-bold text-zinc-950">
-                <span>Estimasi Total</span>
+                <span>{paymentMethod === "cash" && cashEnabled ? "Total Tunai" : "Estimasi Total"}</span>
                 <span className="font-mono text-lg">{formatRupiah(grandTotal)}</span>
               </div>
             </div>

@@ -37,6 +37,7 @@ export async function GET(
       discountAmount: order.discountAmount,
       uniqueCode: order.uniqueCode,
       totalAmount: order.totalAmount,
+      paymentMethod: order.paymentMethod,
       status: order.status,
       unlocked,
       hasProof: Boolean(order.paymentProofPath),
@@ -57,6 +58,7 @@ export async function GET(
       qrisMerchantName: settings.qrisMerchantName,
       qrisConfigured: Boolean(settings.qrisImagePath || settings.qrisRawPayload),
       paymentInstructions: settings.paymentInstructions,
+      cashInstructions: settings.cashInstructions,
     },
   });
 }

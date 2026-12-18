@@ -180,7 +180,7 @@ export function CartDrawer() {
               onClick={() => setDrawerOpen(false)}
               className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-zinc-950 px-5 py-3.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-zinc-800 active:scale-[0.99]"
             >
-              <span>Lanjut Pembayaran QRIS</span>
+              <span>Lanjut ke Pembayaran</span>
               <ArrowRight className="h-4 w-4 text-amber-400" />
             </Link>
           </div>

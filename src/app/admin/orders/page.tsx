@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Banknote,
   CheckCircle2,
   Clock,
   ExternalLink,
   Loader2,
   MessageCircle,
+  QrCode,
   RefreshCw,
   Search,
   Trash2,
@@ -25,10 +27,16 @@ const STATUS_TABS: Array<{ key: OrderStatus | "ALL"; label: string }> = [
   { key: "REJECTED", label: "Ditolak" },
 ];
 
-const REJECT_PRESETS = [
+const REJECT_PRESETS_QRIS = [
   "Nominal transfer tidak sesuai total tagihan.",
   "Screenshot bukti transfer buram / terpotong, mohon upload ulang.",
   "Dana belum masuk ke mutasi QRIS kami.",
+];
+
+const REJECT_PRESETS_CASH = [
+  "Pembayaran tunai belum diterima oleh admin/fotografer.",
+  "Nominal uang tunai belum sesuai total tagihan.",
+  "Pesanan dibatalkan atas permintaan pembeli.",
 ];
 
 export default function AdminOrdersPage() {
@@ -43,7 +51,7 @@ export default function AdminOrdersPage() {
   const [selectedOrder, setSelectedOrder] = useState<OrderRecord | null>(null);
 
   const [rejectOpen, setRejectOpen] = useState(false);
-  const [rejectReason, setRejectReason] = useState(REJECT_PRESETS[0]);
+  const [rejectReason, setRejectReason] = useState(REJECT_PRESETS_QRIS[0]);
   const [acting, setActing] = useState(false);
   const [zoomProof, setZoomProof] = useState(false);
   const focusCodeRef = useRef<string | null>(null);
@@ -148,7 +156,7 @@ export default function AdminOrdersPage() {
             Pesanan & Verifikasi Pembayaran
           </h1>
           <p className="text-sm text-zinc-500">
-            Periksa bukti transfer QRIS lalu klik Verifikasi untuk membuka foto asli tanpa watermark.
+            Periksa bukti transfer QRIS atau pembayaran Cash / Tunai lalu klik Verifikasi untuk membuka foto asli tanpa watermark.
           </p>
         </div>
         <button
@@ -222,9 +230,20 @@ export default function AdminOrdersPage() {
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-bold text-zinc-950">
-                      {order.orderCode}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono text-xs font-bold text-zinc-950">
+                        {order.orderCode}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          order.paymentMethod === "cash"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-zinc-100 text-zinc-600"
+                        }`}
+                      >
+                        {order.paymentMethod === "cash" ? "Tunai" : "QRIS"}
+                      </span>
+                    </div>
                     <StatusPill status={order.status} />
                   </div>
                   <p className="mt-1.5 text-sm font-bold text-zinc-900">{order.buyerName}</p>
@@ -247,9 +266,28 @@ export default function AdminOrdersPage() {
               <div className="sticky top-6 rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-100 pb-4">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded-lg bg-zinc-950 px-2.5 py-1 font-mono text-sm font-bold text-amber-400">
                         {selectedOrder.orderCode}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                          selectedOrder.paymentMethod === "cash"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-zinc-100 text-zinc-700"
+                        }`}
+                      >
+                        {selectedOrder.paymentMethod === "cash" ? (
+                          <>
+                            <Banknote className="h-3 w-3" />
+                            Cash / Tunai
+                          </>
+                        ) : (
+                          <>
+                            <QrCode className="h-3 w-3" />
+                            QRIS
+                          </>
+                        )}
                       </span>
                       <StatusPill status={selectedOrder.status} />
                     </div>
@@ -277,41 +315,71 @@ export default function AdminOrdersPage() {
                   </div>
                 </div>
 
-                {/* Payment Proof Inspection */}
+                {/* Payment Proof / Cash Validation Inspection */}
                 <div className="mt-5">
-                  <p className="mb-2 text-xs font-bold uppercase tracking-wider text-zinc-500">
-                    Bukti Pembayaran QRIS
-                  </p>
-                  {selectedOrder.paymentProofPath ? (
-                    <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3">
-                      <img
-                        src={`/api/orders/${encodeURIComponent(selectedOrder.orderCode)}/proof?t=${encodeURIComponent(selectedOrder.paymentUploadedAt || "1")}`}
-                        alt="Bukti bayar"
-                        onClick={() => setZoomProof(true)}
-                        className="mx-auto max-h-80 cursor-zoom-in rounded-xl border border-zinc-200 object-contain"
-                      />
-                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-600">
-                        <span>
-                          {selectedOrder.paymentSenderName && (
-                            <>Pengirim: <strong>{selectedOrder.paymentSenderName}</strong> • </>
-                          )}
-                          {selectedOrder.paymentMethodNote && (
-                            <>Via: <strong>{selectedOrder.paymentMethodNote}</strong></>
-                          )}
+                  {selectedOrder.paymentMethod === "cash" ? (
+                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5">
+                      <div className="flex items-start gap-3">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white">
+                          <Banknote className="h-5 w-5" />
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => setZoomProof(true)}
-                          className="font-semibold text-amber-700 hover:underline"
-                        >
-                          Perbesar Bukti
-                        </button>
+                        <div>
+                          <p className="text-sm font-bold text-emerald-950">
+                            Pembayaran Cash / Tunai Langsung
+                          </p>
+                          <p className="mt-1 text-xs leading-relaxed text-emerald-900">
+                            Konsumen memilih bayar tunai langsung tanpa upload bukti transfer.
+                            Pastikan Anda telah menerima uang tunai sebesar{" "}
+                            <strong className="font-mono">
+                              {formatRupiah(selectedOrder.totalAmount)}
+                            </strong>{" "}
+                            dari <strong>{selectedOrder.buyerName}</strong> sebelum menekan tombol
+                            validasi di bawah.
+                          </p>
+                        </div>
                       </div>
                     </div>
                   ) : (
-                    <div className="rounded-2xl border border-dashed border-zinc-200 bg-zinc-50 p-6 text-center text-xs text-zinc-500">
-                      Pembeli belum mengunggah bukti pembayaran.
-                    </div>
+                    <>
+                      <p className="mb-2 text-xs font-bold uppercase tracking-wider text-zinc-500">
+                        Bukti Pembayaran QRIS
+                      </p>
+                      {selectedOrder.paymentProofPath ? (
+                        <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3">
+                          <img
+                            src={`/api/orders/${encodeURIComponent(selectedOrder.orderCode)}/proof?t=${encodeURIComponent(selectedOrder.paymentUploadedAt || "1")}`}
+                            alt="Bukti bayar"
+                            onClick={() => setZoomProof(true)}
+                            className="mx-auto max-h-80 cursor-zoom-in rounded-xl border border-zinc-200 object-contain"
+                          />
+                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-600">
+                            <span>
+                              {selectedOrder.paymentSenderName && (
+                                <>
+                                  Pengirim: <strong>{selectedOrder.paymentSenderName}</strong> •{" "}
+                                </>
+                              )}
+                              {selectedOrder.paymentMethodNote && (
+                                <>
+                                  Via: <strong>{selectedOrder.paymentMethodNote}</strong>
+                                </>
+                              )}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setZoomProof(true)}
+                              className="font-semibold text-amber-700 hover:underline"
+                            >
+                              Perbesar Bukti
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="rounded-2xl border border-dashed border-zinc-200 bg-zinc-50 p-6 text-center text-xs text-zinc-500">
+                          Pembeli belum mengunggah bukti pembayaran.
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
 
@@ -330,13 +398,24 @@ export default function AdminOrdersPage() {
                         ) : (
                           <CheckCircle2 className="h-4 w-4" />
                         )}
-                        <span>Verifikasi & Buka Foto Asli</span>
+                        <span>
+                          {selectedOrder.paymentMethod === "cash"
+                            ? "Validasi Pembayaran Tunai & Buka Foto Asli"
+                            : "Verifikasi & Buka Foto Asli"}
+                        </span>
                       </button>
 
                       <button
                         type="button"
                         disabled={acting}
-                        onClick={() => setRejectOpen((v) => !v)}
+                        onClick={() => {
+                          const presets =
+                            selectedOrder.paymentMethod === "cash"
+                              ? REJECT_PRESETS_CASH
+                              : REJECT_PRESETS_QRIS;
+                          setRejectReason(presets[0]);
+                          setRejectOpen((v) => !v);
+                        }}
                         className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3.5 text-sm font-bold text-red-700 hover:bg-red-100"
                       >
                         <XCircle className="h-4 w-4" />
@@ -349,7 +428,10 @@ export default function AdminOrdersPage() {
                     <div className="rounded-2xl border border-red-200 bg-red-50/70 p-4">
                       <p className="text-xs font-bold text-red-900">Pilih / Tulis Alasan Penolakan:</p>
                       <div className="mt-2 flex flex-wrap gap-1.5">
-                        {REJECT_PRESETS.map((preset) => (
+                        {(selectedOrder.paymentMethod === "cash"
+                          ? REJECT_PRESETS_CASH
+                          : REJECT_PRESETS_QRIS
+                        ).map((preset) => (
                           <button
                             key={preset}
                             type="button"

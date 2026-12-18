@@ -10,6 +10,8 @@ export type WatermarkPattern = "diagonal" | "center_diagonal" | "grid";
 
 export type QrisMode = "static" | "dynamic";
 
+export type PaymentMethod = "qris" | "cash";
+
 export interface BundleRule {
   qty: number;
   totalPrice: number;
@@ -90,6 +92,7 @@ export interface OrderRecord {
   discountAmount: number;
   uniqueCode: number;
   totalAmount: number;
+  paymentMethod: PaymentMethod;
   status: OrderStatus;
   paymentProofPath: string | null;
   paymentSenderName: string | null;
@@ -122,6 +125,8 @@ export interface AppSettings {
   qrisUniqueCodeEnabled: boolean;
   defaultPricePerPhoto: number;
   paymentInstructions: string;
+  cashEnabled: boolean;
+  cashInstructions: string;
   telegramEnabled: boolean;
   telegramBotToken: string;
   telegramChatId: string;
@@ -137,6 +142,8 @@ export interface PublicBrandSettings {
   qrisConfigured: boolean;
   qrisUniqueCodeEnabled: boolean;
   paymentInstructions: string;
+  cashEnabled: boolean;
+  cashInstructions: string;
 }
 
 export interface CartItem {

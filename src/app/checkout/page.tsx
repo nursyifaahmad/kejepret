@@ -9,7 +9,10 @@ export default function CheckoutPage() {
   return (
     <div className="min-h-screen bg-[#FAF9F6]">
       <Navbar brandName={brand.brandName} />
-      <CheckoutClient uniqueCodeEnabled={brand.qrisUniqueCodeEnabled} />
+      <CheckoutClient
+        uniqueCodeEnabled={brand.qrisUniqueCodeEnabled}
+        cashEnabled={brand.cashEnabled}
+      />
     </div>
   );
 }
