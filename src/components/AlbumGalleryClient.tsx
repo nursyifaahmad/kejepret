@@ -32,6 +32,7 @@ function PhotoTile({
   albumId,
   watermarkVersion,
   asset,
+  priority,
   selected,
   onOpen,
   onToggle,
@@ -39,11 +40,11 @@ function PhotoTile({
   albumId: string;
   watermarkVersion: number;
   asset: AlbumAssetRecord;
+  priority: boolean;
   selected: boolean;
   onOpen: () => void;
   onToggle: () => void;
 }) {
-  const [loaded, setLoaded] = useState(false);
   const blurUrl = useMemo(() => decodeThumbhashToDataUrl(asset.thumbhash), [asset.thumbhash]);
   const timeMatch = asset.fileCreatedAt?.match(/T(\d{2}:\d{2})/);
   const timeText = timeMatch ? timeMatch[1] : null;
@@ -75,13 +76,11 @@ function PhotoTile({
         <img
           src={`/api/media/watermarked/${albumId}/${asset.immichAssetId}?v=grid&wv=${watermarkVersion}`}
           alt={`Foto #${asset.photoNumber}`}
-          loading="lazy"
+          loading={priority ? "eager" : "lazy"}
+          fetchPriority={priority ? "high" : "auto"}
           decoding="async"
           draggable={false}
-          onLoad={() => setLoaded(true)}
-          className={`no-select-media h-full w-full object-cover transition-all duration-300 group-hover:scale-[1.03] ${
-            loaded ? "opacity-100" : "opacity-0"
-          }`}
+          className="no-select-media h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
         />
 
         {/* Subtle gradient footer for readability */}
@@ -157,7 +156,7 @@ export function AlbumGalleryClient({
         params.set("sort", opts.sort);
         if (opts.search.trim()) params.set("search", opts.search.trim());
         params.set("page", String(opts.nextPage));
-        params.set("limit", "60");
+        params.set("limit", "32");
 
         const res = await fetch(`/api/albums/${album.slug}?${params.toString()}`);
         if (!res.ok) return;
@@ -439,6 +438,7 @@ export function AlbumGalleryClient({
                   albumId={album.id}
                   watermarkVersion={album.watermarkVersion}
                   asset={asset}
+                  priority={idx < 8}
                   selected={isInCart(album.id, asset.immichAssetId)}
                   onOpen={() => setLightboxIdx(idx)}
                   onToggle={() => handleToggleAsset(asset)}

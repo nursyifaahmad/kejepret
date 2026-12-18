@@ -44,7 +44,7 @@ export default async function AlbumPage({
     albumId: album.id,
     sort: "asc",
     page: 1,
-    limit: 60,
+    limit: 32,
   });
 
   return (

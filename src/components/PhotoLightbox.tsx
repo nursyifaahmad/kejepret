@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Check,
   ChevronLeft,
@@ -42,14 +42,34 @@ export function PhotoLightbox({
 }: PhotoLightboxProps) {
   const [zoomed, setZoomed] = useState(false);
   const [imgLoaded, setImgLoaded] = useState(false);
+  const previewImgRef = useRef<HTMLImageElement | null>(null);
 
   const asset = assets[currentIndex];
   const selected = asset ? isSelected(asset.immichAssetId) : false;
 
   useEffect(() => {
     setZoomed(false);
-    setImgLoaded(false);
+    // If browser already cached/preloaded this 960px preview, show it instantaneously
+    const el = previewImgRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      setImgLoaded(true);
+    } else {
+      setImgLoaded(false);
+    }
   }, [currentIndex]);
+
+  // Silently preload adjacent lightbox previews so swiping feels instantaneous
+  useEffect(() => {
+    const neighbors = [assets[currentIndex + 1], assets[currentIndex - 1]].filter(Boolean);
+    const loaders = neighbors.map((n) => {
+      const img = new window.Image();
+      img.src = `/api/media/watermarked/${albumId}/${n.immichAssetId}?v=preview&wv=${watermarkVersion}`;
+      return img;
+    });
+    return () => {
+      for (const img of loaders) img.src = "";
+    };
+  }, [albumId, assets, currentIndex, watermarkVersion]);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -73,6 +93,7 @@ export function PhotoLightbox({
 
   if (!asset) return null;
 
+  const gridUrl = `/api/media/watermarked/${albumId}/${asset.immichAssetId}?v=grid&wv=${watermarkVersion}`;
   const previewUrl = `/api/media/watermarked/${albumId}/${asset.immichAssetId}?v=preview&wv=${watermarkVersion}`;
   const timeLabel = formatPhotoTime(asset.fileCreatedAt);
 
@@ -142,27 +163,44 @@ export function PhotoLightbox({
           </button>
         )}
 
-        {!imgLoaded && (
-          <div className="absolute inset-0 flex items-center justify-center">
-            <div className="h-9 w-9 animate-spin rounded-full border-2 border-zinc-700 border-t-amber-400" />
-          </div>
-        )}
+        {/* Instant Grid-First Progressive Stage: shows already-cached grid photo at 0ms while 960px loads */}
+        <div className="relative flex items-center justify-center">
+          {!imgLoaded && (
+            <img
+              src={gridUrl}
+              alt={`Preview cepat Foto #${asset.photoNumber}`}
+              draggable={false}
+              className="no-select-media max-h-[calc(100vh-165px)] max-w-full rounded-lg object-contain opacity-95"
+            />
+          )}
 
-        <img
-          key={previewUrl}
-          src={previewUrl}
-          alt={`Foto #${asset.photoNumber}`}
-          draggable={false}
-          onLoad={() => setImgLoaded(true)}
-          onClick={() => setZoomed((z) => !z)}
-          className={`no-select-media rounded-lg object-contain transition-all duration-300 ${
-            imgLoaded ? "opacity-100" : "opacity-0"
-          } ${
-            zoomed
-              ? "max-h-none max-w-none scale-100 cursor-zoom-out sm:w-[1300px]"
-              : "max-h-[calc(100vh-165px)] max-w-full cursor-zoom-in"
-          }`}
-        />
+          {!imgLoaded && (
+            <div className="pointer-events-none absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-zinc-950/75 px-3 py-1 text-[11px] font-medium text-zinc-200 backdrop-blur">
+              <span className="h-3 w-3 animate-spin rounded-full border-2 border-zinc-500 border-t-amber-400" />
+              <span>Memuat detail...</span>
+            </div>
+          )}
+
+          <img
+            ref={previewImgRef}
+            key={previewUrl}
+            src={previewUrl}
+            alt={`Foto #${asset.photoNumber}`}
+            draggable={false}
+            onLoad={() => setImgLoaded(true)}
+            onError={() => setImgLoaded(true)}
+            onClick={() => setZoomed((z) => !z)}
+            className={`no-select-media rounded-lg object-contain transition-opacity duration-200 ${
+              imgLoaded
+                ? "relative opacity-100"
+                : "pointer-events-none absolute inset-0 h-full w-full opacity-0"
+            } ${
+              zoomed
+                ? "max-h-none max-w-none scale-100 cursor-zoom-out sm:w-[1100px]"
+                : "max-h-[calc(100vh-165px)] max-w-full cursor-zoom-in"
+            }`}
+          />
+        </div>
       </div>
 
       {/* Bottom Action Bar */}

@@ -175,7 +175,7 @@ export default function HomePage() {
                   <div className="relative aspect-[4/3] w-full overflow-hidden bg-zinc-900">
                     {album.coverAssetId ? (
                       <img
-                        src={`/api/media/watermarked/${album.id}/${album.coverAssetId}?v=grid&wv=${brand.watermarkVersion}`}
+                        src={`/api/media/watermarked/${album.id}/${album.coverAssetId}?v=card&wv=${brand.watermarkVersion}`}
                         alt={album.title}
                         loading="lazy"
                         draggable={false}

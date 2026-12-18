@@ -15,6 +15,7 @@ import {
   resolveImmichShareLink,
 } from "@/lib/immich";
 import { jsonError } from "@/lib/server-helpers";
+import { warmAlbumGridCache } from "@/lib/watermark";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -134,6 +135,21 @@ export async function POST(req: NextRequest) {
 
     replaceAlbumAssets(album.id, syncedAssets, remoteMeta.albumThumbnailAssetId);
     const freshAlbum = getAlbumById(album.id)!;
+
+    // Pre-warm lightweight grid watermark cache in the background for instant buyer browsing
+    void warmAlbumGridCache({
+      albumId: freshAlbum.id,
+      assetIds: syncedAssets.map((a) => a.immichAssetId),
+      coverAssetId: freshAlbum.coverAssetId,
+      immichCtx,
+      config: {
+        text: settings.watermarkText,
+        opacity: settings.watermarkOpacity,
+        pattern: settings.watermarkPattern,
+        logoPath: settings.watermarkLogoPath,
+        version: settings.watermarkVersion,
+      },
+    }).catch((err) => console.error("[warm-cache:import]", err));
 
     return NextResponse.json(
       {

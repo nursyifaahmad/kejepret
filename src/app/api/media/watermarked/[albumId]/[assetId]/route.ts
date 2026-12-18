@@ -31,7 +31,8 @@ export async function GET(
   }
 
   const vParam = req.nextUrl.searchParams.get("v");
-  const variant: WatermarkVariant = vParam === "preview" ? "preview" : "grid";
+  const variant: WatermarkVariant =
+    vParam === "preview" ? "preview" : vParam === "card" ? "card" : "grid";
 
   const settings = getAppSettings();
   const immichCtx = buildImmichContextForAlbum(album);
