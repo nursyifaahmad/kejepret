@@ -13,6 +13,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
+import { groupOrderItemsByAlbum } from "@/lib/order-albums";
 import { formatRupiah } from "@/lib/pricing";
 import type { OrderRecord } from "@/lib/types";
 
@@ -55,7 +56,7 @@ export default function AdminDashboardPage() {
             Dashboard Studio
           </h1>
           <p className="text-sm text-zinc-500">
-            Ringkasan penjualan foto dan antrean verifikasi QRIS.
+            Ringkasan penjualan foto dan antrean verifikasi pembayaran.
           </p>
         </div>
         <div className="flex gap-2">
@@ -207,53 +208,69 @@ export default function AdminDashboardPage() {
               </div>
             ) : (
               <div className="divide-y divide-zinc-100">
-                {data.waitingOrders.map((order) => (
-                  <div
-                    key={order.id}
-                    className="flex flex-col justify-between gap-3 py-3.5 sm:flex-row sm:items-center"
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded bg-zinc-950 px-2 py-0.5 font-mono text-xs font-bold text-amber-400">
-                          {order.orderCode}
-                        </span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                            order.paymentMethod === "cash"
-                              ? "bg-emerald-100 text-emerald-800"
-                              : "bg-zinc-100 text-zinc-700"
-                          }`}
-                        >
-                          {order.paymentMethod === "cash" ? "Tunai" : "QRIS"}
-                        </span>
-                        <span className="text-sm font-bold text-zinc-900">
-                          {order.buyerName}
-                        </span>
-                        <span className="text-xs text-zinc-500">({order.items.length} foto)</span>
-                      </div>
-                      <p className="mt-1 text-xs text-zinc-500">
-                        Total:{" "}
-                        <strong className="font-mono text-zinc-900">
-                          {formatRupiah(order.totalAmount)}
-                        </strong>
-                        {order.paymentMethod === "cash" && " • Bayar Tunai Langsung"}
-                        {order.paymentSenderName && ` • Pengirim: ${order.paymentSenderName}`}
-                        {order.paymentMethodNote && ` (${order.paymentMethodNote})`}
-                      </p>
-                    </div>
-                    <Link
-                      href={`/admin/orders?focus=${order.orderCode}`}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-zinc-950 hover:bg-amber-300"
+                {data.waitingOrders.map((order) => {
+                  const albumGroups = groupOrderItemsByAlbum(order.items);
+                  return (
+                    <div
+                      key={order.id}
+                      className="flex flex-col justify-between gap-3 py-3.5 sm:flex-row sm:items-center"
                     >
-                      <span>
-                        {order.paymentMethod === "cash"
-                          ? "Validasi Pembayaran Tunai"
-                          : "Periksa Bukti & Verifikasi"}
-                      </span>
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </Link>
-                  </div>
-                ))}
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded bg-zinc-950 px-2 py-0.5 font-mono text-xs font-bold text-amber-400">
+                            {order.orderCode}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              order.paymentMethod === "cash"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-zinc-100 text-zinc-700"
+                            }`}
+                          >
+                            {order.paymentMethod === "cash" ? "Tunai" : "QRIS"}
+                          </span>
+                          <span className="text-sm font-bold text-zinc-900">
+                            {order.buyerName}
+                          </span>
+                          <span className="text-xs text-zinc-500">({order.items.length} foto)</span>
+                        </div>
+                        {albumGroups.length > 0 && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            {albumGroups.map((ag) => (
+                              <span
+                                key={ag.albumId}
+                                className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900 ring-1 ring-amber-200/70"
+                              >
+                                <Images className="h-3 w-3 shrink-0 text-amber-700" />
+                                <span>{ag.albumTitle}</span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        <p className="mt-1 text-xs text-zinc-500">
+                          Total:{" "}
+                          <strong className="font-mono text-zinc-900">
+                            {formatRupiah(order.totalAmount)}
+                          </strong>
+                          {order.paymentMethod === "cash" && " • Bayar Tunai Langsung"}
+                          {order.paymentSenderName && ` • Pengirim: ${order.paymentSenderName}`}
+                          {order.paymentMethodNote && ` (${order.paymentMethodNote})`}
+                        </p>
+                      </div>
+                      <Link
+                        href={`/admin/orders?focus=${order.orderCode}`}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-zinc-950 hover:bg-amber-300"
+                      >
+                        <span>
+                          {order.paymentMethod === "cash"
+                            ? "Validasi Pembayaran Tunai"
+                            : "Periksa Bukti & Verifikasi"}
+                        </span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </Link>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

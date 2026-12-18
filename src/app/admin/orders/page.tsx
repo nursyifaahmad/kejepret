@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  Images,
   Loader2,
   MessageCircle,
   QrCode,
@@ -16,6 +17,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
+import { groupOrderItemsByAlbum } from "@/lib/order-albums";
 import { formatRupiah } from "@/lib/pricing";
 import type { OrderRecord, OrderStatus } from "@/lib/types";
 
@@ -39,13 +41,21 @@ const REJECT_PRESETS_CASH = [
   "Pesanan dibatalkan atas permintaan pembeli.",
 ];
 
+interface AlbumFilterOption {
+  id: string;
+  title: string;
+  slug: string;
+}
+
 export default function AdminOrdersPage() {
   const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [albums, setAlbums] = useState<AlbumFilterOption[]>([]);
   const [publicBaseUrl, setPublicBaseUrl] = useState("");
   const [brandName, setBrandName] = useState("Kejepret");
   const [watermarkVersion, setWatermarkVersion] = useState(1);
 
   const [statusFilter, setStatusFilter] = useState<OrderStatus | "ALL">("ALL");
+  const [albumFilter, setAlbumFilter] = useState("");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [selectedOrder, setSelectedOrder] = useState<OrderRecord | null>(null);
@@ -68,16 +78,21 @@ export default function AdminOrdersPage() {
     try {
       const sp = new URLSearchParams();
       if (statusFilter !== "ALL") sp.set("status", statusFilter);
+      if (albumFilter) sp.set("albumId", albumFilter);
       if (search.trim()) sp.set("search", search.trim());
       const res = await fetch(`/api/admin/orders?${sp.toString()}`, { cache: "no-store" });
       if (!res.ok) return;
       const json = (await res.json()) as {
         orders: OrderRecord[];
+        albums?: AlbumFilterOption[];
         publicBaseUrl: string;
         brandName: string;
         watermarkVersion: number;
       };
       setOrders(json.orders);
+      if (json.albums) {
+        setAlbums(json.albums);
+      }
       setPublicBaseUrl(json.publicBaseUrl);
       setBrandName(json.brandName);
       setWatermarkVersion(json.watermarkVersion);
@@ -97,7 +112,7 @@ export default function AdminOrdersPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, statusFilter]);
+  }, [albumFilter, search, statusFilter]);
 
   useEffect(() => {
     const t = setTimeout(loadOrders, 180);
@@ -147,6 +162,11 @@ export default function AdminOrdersPage() {
   }
 
   const waitingCount = orders.filter((o) => o.status === "WAITING_VERIFICATION").length;
+  const selectedAlbumOption = albums.find((a) => a.id === albumFilter) ?? null;
+  const selectedAlbumGroups = selectedOrder ? groupOrderItemsByAlbum(selectedOrder.items) : [];
+  const filteredVerifiedTotal = orders
+    .filter((o) => o.status === "VERIFIED")
+    .reduce((sum, o) => sum + o.totalAmount, 0);
 
   return (
     <AdminShell waitingCount={waitingCount}>
@@ -170,8 +190,8 @@ export default function AdminOrdersPage() {
       </div>
 
       {/* Filters */}
-      <div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1.5">
           {STATUS_TABS.map((tab) => (
             <button
               key={tab.key}
@@ -188,17 +208,66 @@ export default function AdminOrdersPage() {
           ))}
         </div>
 
-        <div className="relative sm:w-64">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari kode / nama / WA..."
-            className="w-full rounded-xl border border-zinc-200 bg-white py-2 pl-9 pr-3 text-xs focus:border-zinc-950 focus:outline-none"
-          />
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          {albums.length > 0 && (
+            <div className="relative sm:w-56">
+              <Images className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-amber-600" />
+              <select
+                aria-label="Filter berdasarkan album"
+                value={albumFilter}
+                onChange={(e) => setAlbumFilter(e.target.value)}
+                className="w-full rounded-xl border border-zinc-200 bg-white py-2 pl-9 pr-3 text-xs font-semibold text-zinc-800 focus:border-zinc-950 focus:outline-none"
+              >
+                <option value="">Semua Album</option>
+                {albums.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className="relative sm:w-64">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari kode / nama / WA / album..."
+              className="w-full rounded-xl border border-zinc-200 bg-white py-2 pl-9 pr-3 text-xs focus:border-zinc-950 focus:outline-none"
+            />
+          </div>
         </div>
       </div>
+
+      {/* Active Album Filter Recap Strip */}
+      {selectedAlbumOption && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-2.5 text-xs text-amber-950">
+          <div className="flex flex-wrap items-center gap-2">
+            <Images className="h-4 w-4 shrink-0 text-amber-700" />
+            <span>
+              Album: <strong>{selectedAlbumOption.title}</strong>
+            </span>
+            <span className="text-amber-700/60">•</span>
+            <span>
+              <strong>{orders.length}</strong> transaksi
+            </span>
+            <span className="text-amber-700/60">•</span>
+            <span>
+              Terverifikasi:{" "}
+              <strong className="font-mono">{formatRupiah(filteredVerifiedTotal)}</strong>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAlbumFilter("")}
+            className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100"
+          >
+            Tampilkan Semua Album
+          </button>
+        </div>
+      )}
 
       {loading && orders.length === 0 ? (
         <div className="flex items-center justify-center py-24 text-zinc-500">
@@ -215,6 +284,7 @@ export default function AdminOrdersPage() {
           <div className="space-y-2.5 lg:col-span-5">
             {orders.map((order) => {
               const active = selectedOrder?.id === order.id;
+              const albumGroups = groupOrderItemsByAlbum(order.items);
               return (
                 <button
                   key={order.id}
@@ -247,7 +317,25 @@ export default function AdminOrdersPage() {
                     <StatusPill status={order.status} />
                   </div>
                   <p className="mt-1.5 text-sm font-bold text-zinc-900">{order.buyerName}</p>
-                  <div className="mt-1 flex items-center justify-between text-xs text-zinc-500">
+                  {albumGroups.length > 0 && (
+                    <div className="mt-1 flex flex-wrap items-center gap-1">
+                      {albumGroups.slice(0, 2).map((ag) => (
+                        <span
+                          key={ag.albumId}
+                          className="inline-flex max-w-full items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900 ring-1 ring-amber-200/70"
+                        >
+                          <Images className="h-3 w-3 shrink-0 text-amber-700" />
+                          <span className="truncate">{ag.albumTitle}</span>
+                        </span>
+                      ))}
+                      {albumGroups.length > 2 && (
+                        <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-600">
+                          +{albumGroups.length - 2} album
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  <div className="mt-1.5 flex items-center justify-between text-xs text-zinc-500">
                     <span>
                       {order.items.length} foto • +{order.buyerWhatsapp}
                     </span>
@@ -265,7 +353,7 @@ export default function AdminOrdersPage() {
             {selectedOrder ? (
               <div className="sticky top-6 rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-100 pb-4">
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded-lg bg-zinc-950 px-2.5 py-1 font-mono text-sm font-bold text-amber-400">
                         {selectedOrder.orderCode}
@@ -298,6 +386,23 @@ export default function AdminOrdersPage() {
                       WA: <span className="font-mono">+{selectedOrder.buyerWhatsapp}</span>
                       {selectedOrder.buyerNote && ` • Catatan: ${selectedOrder.buyerNote}`}
                     </p>
+                    {selectedAlbumGroups.length > 0 && (
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-semibold text-zinc-400">Album:</span>
+                        {selectedAlbumGroups.map((ag) => (
+                          <span
+                            key={ag.albumId}
+                            className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-950 ring-1 ring-amber-200"
+                          >
+                            <Images className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+                            <span>{ag.albumTitle}</span>
+                            <span className="font-mono text-[11px] text-amber-700">
+                              ({ag.items.length} foto)
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="text-right">
@@ -505,25 +610,38 @@ export default function AdminOrdersPage() {
                   </div>
                 </div>
 
-                {/* Purchased Photos List */}
+                {/* Purchased Photos List grouped by Album */}
                 <div className="mt-6 border-t border-zinc-100 pt-5">
                   <p className="mb-3 text-xs font-bold uppercase tracking-wider text-zinc-500">
                     Daftar Foto ({selectedOrder.items.length})
                   </p>
-                  <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
-                    {selectedOrder.items.map((item) => (
-                      <div
-                        key={item.id}
-                        className="relative aspect-square overflow-hidden rounded-lg bg-zinc-200"
-                      >
-                        <img
-                          src={`/api/media/watermarked/${item.albumId}/${item.immichAssetId}?v=grid&wv=${watermarkVersion}`}
-                          alt={`#${item.photoNumber}`}
-                          className="h-full w-full object-cover"
-                        />
-                        <span className="absolute bottom-0.5 left-0.5 rounded bg-zinc-950/75 px-1 font-mono text-[9px] text-white">
-                          #{String(item.photoNumber).padStart(3, "0")}
-                        </span>
+                  <div className="space-y-4">
+                    {selectedAlbumGroups.map((ag) => (
+                      <div key={ag.albumId}>
+                        <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-zinc-700">
+                          <Images className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+                          <span>{ag.albumTitle}</span>
+                          <span className="font-mono text-[11px] font-normal text-zinc-400">
+                            ({ag.items.length} foto)
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
+                          {ag.items.map((item) => (
+                            <div
+                              key={item.id}
+                              className="relative aspect-square overflow-hidden rounded-lg bg-zinc-200"
+                            >
+                              <img
+                                src={`/api/media/watermarked/${item.albumId}/${item.immichAssetId}?v=grid&wv=${watermarkVersion}`}
+                                alt={`#${item.photoNumber}`}
+                                className="h-full w-full object-cover"
+                              />
+                              <span className="absolute bottom-0.5 left-0.5 rounded bg-zinc-950/75 px-1 font-mono text-[9px] text-white">
+                                #{String(item.photoNumber).padStart(3, "0")}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     ))}
                   </div>

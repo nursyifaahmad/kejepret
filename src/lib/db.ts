@@ -956,6 +956,7 @@ export function getOrderByCode(code: string): OrderRecord | null {
 
 export function listOrders(params?: {
   status?: OrderStatus | "ALL";
+  albumId?: string;
   search?: string;
   limit?: number;
 }): OrderRecord[] {
@@ -967,10 +968,22 @@ export function listOrders(params?: {
     where.push("status = ?");
     args.push(params.status);
   }
+  if (params?.albumId?.trim()) {
+    where.push(
+      "EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = orders.id AND oi.album_id = ?)"
+    );
+    args.push(params.albumId.trim());
+  }
   if (params?.search?.trim()) {
     const q = `%${params.search.trim()}%`;
-    where.push("(order_code LIKE ? OR buyer_name LIKE ? OR buyer_whatsapp LIKE ?)");
-    args.push(q, q, q);
+    where.push(
+      `(order_code LIKE ? OR buyer_name LIKE ? OR buyer_whatsapp LIKE ? OR EXISTS (
+        SELECT 1 FROM order_items oi
+        LEFT JOIN albums a ON a.id = oi.album_id
+        WHERE oi.order_id = orders.id AND a.title LIKE ?
+      ))`
+    );
+    args.push(q, q, q, q);
   }
 
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
